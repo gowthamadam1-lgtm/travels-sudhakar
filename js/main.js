@@ -7,6 +7,7 @@
 
   const state = {
     places: [],
+    placesStatus: "loading", // "loading" | "ready" | "error"
     activeState: "all",
     search: "",
   };
@@ -17,20 +18,39 @@
 
   const menuToggle = document.getElementById("menuToggle");
   const navLinks = document.getElementById("navLinks");
-  menuToggle.addEventListener("click", () => {
-    const open = navLinks.classList.toggle("open");
+
+  function setMenu(open) {
+    navLinks.classList.toggle("open", open);
     menuToggle.setAttribute("aria-expanded", String(open));
+  }
+
+  menuToggle.addEventListener("click", () => {
+    const open = !navLinks.classList.contains("open");
+    setMenu(open);
+    // The links come before the toggle in the page, so move focus into the menu.
+    if (open) navLinks.querySelector("a").focus();
   });
-  navLinks.querySelectorAll("a").forEach((link) =>
-    link.addEventListener("click", () => {
-      navLinks.classList.remove("open");
-      menuToggle.setAttribute("aria-expanded", "false");
-    })
-  );
+  navLinks.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && navLinks.classList.contains("open")) {
+      setMenu(false);
+      menuToggle.focus();
+    }
+  });
+  navLinks.querySelectorAll("a").forEach((link) => link.addEventListener("click", () => setMenu(false)));
   document.getElementById("currentYear").textContent = new Date().getFullYear();
 
   function scrollToSection(id) {
     document.getElementById(id).scrollIntoView({ behavior: "smooth" });
+  }
+
+  /** Scrolls to the places list and moves keyboard focus there too. */
+  function goToPlaces() {
+    scrollToSection("places");
+    document.getElementById("placesHeading").focus({ preventScroll: true });
+  }
+
+  function plural(count, word) {
+    return `${count} ${count === 1 ? word : word + "s"}`;
   }
 
   // ---------------------------------------------------------------------------
@@ -129,7 +149,8 @@
     const haystack = [place.name, place.location, place.state, place.category, place.description].join(" ").toLowerCase();
     return term
       .toLowerCase()
-      .split(/\s+/)
+      .split(/[^\p{L}\p{M}\p{N}]+/u)
+      .filter(Boolean)
       .every((word) => haystack.includes(word));
   }
 
@@ -139,19 +160,23 @@
     );
   }
 
-  function renderPlaces() {
+  function renderPlaces({ announce = true } = {}) {
     document.querySelectorAll("#placeFilters .filter-btn").forEach((button) => {
       const active = button.dataset.state === state.activeState;
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", String(active));
     });
 
+    // Keep the loading skeleton or the error message until places have loaded.
+    if (state.placesStatus !== "ready") return;
+    placeGrid.removeAttribute("aria-busy");
+
     const places = visiblePlaces();
     placeGrid.replaceChildren(...places.map(placeCard));
 
     if (state.search) {
       searchSummary.replaceChildren(
-        `${places.length} ${places.length === 1 ? "place" : "places"} matching “${state.search}” `,
+        `${plural(places.length, "place")} matching “${state.search}” `,
         el("button", { type: "button", class: "link-button", onclick: clearSearch }, "Clear search")
       );
       searchSummary.hidden = false;
@@ -169,9 +194,14 @@
       );
     }
 
+    if (announce) {
+      const where = state.activeState === "all" ? "" : ` in ${state.activeState}`;
+      document.getElementById("placesStatus").textContent = `Showing ${plural(places.length, "place")}${where}.`;
+    }
+
     for (const name of STATES) {
       const count = state.places.filter((place) => place.state === name).length;
-      document.querySelectorAll(`[data-count-for="${name}"]`).forEach((node) => (node.textContent = count ? `(${count} places)` : ""));
+      document.querySelectorAll(`[data-count-for="${name}"]`).forEach((node) => (node.textContent = count ? `(${plural(count, "place")})` : ""));
     }
   }
 
@@ -187,26 +217,39 @@
     document.getElementById("destinationSearch").value = "";
     document.getElementById("stateSearch").value = name;
     renderPlaces();
-    scrollToSection("places");
+    goToPlaces();
   }
 
+  let placesRequest = 0;
+  let placesSnapshot = "";
   async function loadPlaces() {
+    const request = ++placesRequest;
     const { data, error } = await db
       .from("places")
       .select("id, name, state, location, category, description, best_time, image_url, image_credit, image_credit_url, sort_order")
       .eq("is_published", true)
       .order("sort_order")
       .order("name");
+    if (request !== placesRequest) return; // a newer refresh has started
 
     if (error) {
       console.error("Could not load places", error);
+      // A failed background refresh keeps the places already on screen.
+      if (state.placesStatus === "ready") return;
+      state.placesStatus = "error";
       placeGrid.replaceChildren();
+      placeGrid.removeAttribute("aria-busy");
       placesEmpty.replaceChildren("We couldn't load the tourist places right now. Please refresh the page in a moment.");
       placesEmpty.hidden = false;
       return;
     }
+    // Nothing changed since the last load: don't rebuild the cards (that would drop keyboard focus).
+    const snapshot = JSON.stringify(data);
+    if (state.placesStatus === "ready" && snapshot === placesSnapshot) return;
+    placesSnapshot = snapshot;
     state.places = data.sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state));
-    renderPlaces();
+    state.placesStatus = "ready";
+    renderPlaces({ announce: false });
   }
 
   document.getElementById("placeFilters").addEventListener("click", (event) => {
@@ -224,8 +267,8 @@
     state.search = document.getElementById("destinationSearch").value.trim();
     state.activeState = document.getElementById("stateSearch").value;
     renderPlaces();
-    scrollToSection("places");
-    if (state.places.length && !visiblePlaces().length) {
+    goToPlaces();
+    if (state.placesStatus === "ready" && state.places.length && !visiblePlaces().length) {
       showToast("No matching places found. Try another place or state.");
     }
   });
@@ -253,13 +296,18 @@
   // Reviews
   // ---------------------------------------------------------------------------
 
+  let reviewsRequest = 0;
+  let reviewsLoaded = false;
+  let reviewsSnapshot = "";
   async function loadReviews() {
+    const request = ++reviewsRequest;
     const { data, error } = await db
       .from("reviews")
       .select("id, customer_name, customer_location, rating, review_text, trip_name, created_at")
       .eq("is_published", true)
       .order("created_at", { ascending: false })
       .limit(24);
+    if (request !== reviewsRequest) return; // a newer refresh has started
 
     const grid = document.getElementById("reviewGrid");
     const empty = document.getElementById("reviewsEmpty");
@@ -267,6 +315,7 @@
 
     if (error) {
       console.error("Could not load reviews", error);
+      if (reviewsLoaded) return; // keep what is on screen after a failed background refresh
       grid.replaceChildren();
       empty.textContent = "We couldn't load reviews right now. Please refresh the page in a moment.";
       empty.hidden = false;
@@ -274,12 +323,17 @@
       return;
     }
 
+    const snapshot = JSON.stringify(data);
+    if (reviewsLoaded && snapshot === reviewsSnapshot) return; // unchanged: leave the page alone
+    reviewsSnapshot = snapshot;
+    reviewsLoaded = true;
+
     grid.replaceChildren(
       ...data.map((review) =>
         el(
           "figure",
           { class: "review-card" },
-          el("div", { class: "review-stars", "aria-label": `${review.rating} out of 5 stars` }, stars(review.rating)),
+          el("div", { class: "review-stars", role: "img", "aria-label": `${review.rating} out of 5 stars` }, stars(review.rating)),
           el("blockquote", {}, review.review_text),
           el(
             "figcaption",
@@ -301,8 +355,8 @@
     if (data.length) {
       const average = data.reduce((sum, r) => sum + r.rating, 0) / data.length;
       summary.replaceChildren(
-        el("span", { class: "review-stars" }, stars(Math.round(average))),
-        ` ${average.toFixed(1)} average from ${data.length} ${data.length === 1 ? "review" : "reviews"}`
+        el("span", { class: "review-stars", "aria-hidden": "true" }, stars(Math.round(average))),
+        ` ${average.toFixed(1)} out of 5, average from ${plural(data.length, "review")}`
       );
     }
     summary.hidden = data.length === 0;
@@ -317,11 +371,19 @@
   const submitButton = document.getElementById("enquirySubmit");
   const success = document.getElementById("enquirySuccess");
   const travelDate = document.getElementById("travelDate");
-  travelDate.min = todayString();
+  const phoneInput = document.getElementById("customerPhone");
+  // The database accepts travel dates up to two years ahead (in UTC), so stop a day short.
+  const MAX_DAYS_AHEAD = 729;
+
+  function setDateLimits() {
+    travelDate.min = todayString();
+    travelDate.max = todayString(MAX_DAYS_AHEAD);
+  }
+  setDateLimits();
 
   function planTrip(destination) {
-    document.getElementById("customerDestination").value = destination;
     if (!success.hidden) resetForm();
+    document.getElementById("customerDestination").value = destination;
     scrollToSection("contact");
     setTimeout(() => document.getElementById("customerName").focus({ preventScroll: true }), 500);
   }
@@ -333,31 +395,50 @@
 
   function resetForm() {
     form.reset();
-    travelDate.min = todayString();
+    phoneInput.setCustomValidity("");
+    setDateLimits();
     success.hidden = true;
     form.hidden = false;
     setError("");
   }
 
-  document.getElementById("customerPhone").addEventListener("input", (event) => {
-    event.target.value = event.target.value.replace(/\D/g, "").slice(0, 10);
+  /** Returns a 10-digit Indian mobile number, accepting +91 / 91 / 0 prefixes, or null. */
+  function normalisePhone(raw) {
+    let digits = raw.replace(/\D/g, "");
+    if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+    else if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+    return /^[6-9]\d{9}$/.test(digits) ? digits : null;
+  }
+
+  phoneInput.addEventListener("input", () => {
+    phoneInput.value = phoneInput.value.replace(/[^\d+\s-]/g, "");
+    phoneInput.setCustomValidity("");
   });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     setError("");
 
+    const phone = normalisePhone(phoneInput.value);
+    phoneInput.setCustomValidity(phoneInput.value && !phone ? "Please enter a valid 10-digit mobile number, e.g. 98765 43210." : "");
     if (!form.reportValidity()) return;
     const values = Object.fromEntries(new FormData(form));
-    if (values.travel_date < todayString()) {
-      setError("Please choose today or a future travel date.");
+    for (const [key, id, label] of [["name", "customerName", "your name"], ["destination", "customerDestination", "where you'd like to go"]]) {
+      if (values[key].trim().length < 2) {
+        setError(`Please enter ${label}.`);
+        document.getElementById(id).focus();
+        return;
+      }
+    }
+    if (values.travel_date < todayString() || values.travel_date > todayString(MAX_DAYS_AHEAD)) {
+      setError("Please choose a travel date between today and two years from now.");
       travelDate.focus();
       return;
     }
 
     const enquiry = {
       name: values.name.trim(),
-      phone: values.phone.trim(),
+      phone,
       destination: values.destination.trim(),
       travel_date: values.travel_date,
       travellers: values.travellers,
@@ -368,15 +449,18 @@
     submitButton.disabled = true;
     submitButton.textContent = "Sending…";
     // Bots fill every field, including the hidden one; skip saving but act normally.
-    const { error } = values.company_website ? { error: null } : await db.from("enquiries").insert(enquiry);
+    const { error } = values.hp_check ? { error: null } : await db.from("enquiries").insert(enquiry);
     submitButton.disabled = false;
     submitButton.textContent = "Send Enquiry";
 
     if (error) {
       console.error("Could not save enquiry", error);
+      const orCall = business.phone ? `, or call us on ${business.phone}.` : ".";
+      // 23514 = a database check failed, 42501 = the row was refused: the details, not the connection.
       setError(
-        "Sorry, we couldn't send your enquiry. Please check your connection and try again" +
-          (business.phone ? `, or call us on ${business.phone}.` : ".")
+        ["23514", "42501"].includes(error.code)
+          ? "Some of the details couldn't be accepted. Please check them and try again" + orCall
+          : "Sorry, we couldn't send your enquiry. Please check your connection and try again" + orCall
       );
       return;
     }
@@ -424,4 +508,18 @@
     .on("postgres_changes", { event: "*", schema: "public", table: "places" }, refreshPlaces)
     .on("postgres_changes", { event: "*", schema: "public", table: "reviews" }, refreshReviews)
     .subscribe();
+
+  // Realtime only delivers changes to rows a visitor is allowed to see, so when
+  // the admin hides a place or review, open pages are not told. Refresh every
+  // couple of minutes while the page is visible, and when the visitor returns.
+  const REFRESH_EVERY_MS = 2 * 60 * 1000;
+  let lastRefresh = Date.now();
+  function refreshIfStale(minAgeMs) {
+    if (document.visibilityState !== "visible" || Date.now() - lastRefresh < minAgeMs) return;
+    lastRefresh = Date.now();
+    refreshPlaces();
+    refreshReviews();
+  }
+  setInterval(() => refreshIfStale(REFRESH_EVERY_MS), 15 * 1000);
+  document.addEventListener("visibilitychange", () => refreshIfStale(30 * 1000));
 })();

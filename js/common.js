@@ -47,9 +47,10 @@
     toastTimer = setTimeout(() => toast.classList.remove("show"), 4000);
   }
 
-  /** Today's date in the visitor's time zone, as YYYY-MM-DD. */
-  function todayString() {
+  /** Today's date (plus `offsetDays`) in the visitor's time zone, as YYYY-MM-DD. */
+  function todayString(offsetDays = 0) {
     const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
     return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
   }
 

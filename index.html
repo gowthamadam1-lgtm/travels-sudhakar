@@ -64,7 +64,7 @@
 
 <section class="section places-section" id="places">
   <div class="container">
-    <div class="section-heading"><span class="eyebrow">MUST-VISIT SPOTS</span><h2>Popular Tourist Places</h2><p>Handpicked places across Tamil Nadu, Kerala and Karnataka. Tell us which ones you'd like to see and we'll plan the trip.</p></div>
+    <div class="section-heading"><span class="eyebrow">MUST-VISIT SPOTS</span><h2 id="placesHeading" tabindex="-1">Popular Tourist Places</h2><p>Handpicked places across Tamil Nadu, Kerala and Karnataka. Tell us which ones you'd like to see and we'll plan the trip.</p></div>
     <div class="filters" id="placeFilters" role="group" aria-label="Filter tourist places by state">
       <button class="filter-btn active" type="button" data-state="all" aria-pressed="true">All States</button>
       <button class="filter-btn" type="button" data-state="Tamil Nadu" aria-pressed="false">Tamil Nadu</button>
@@ -72,7 +72,8 @@
       <button class="filter-btn" type="button" data-state="Karnataka" aria-pressed="false">Karnataka</button>
     </div>
     <p class="search-summary" id="searchSummary" hidden></p>
-    <div class="place-grid" id="placeGrid" aria-live="polite">
+    <p class="visually-hidden" id="placesStatus" role="status"></p>
+    <div class="place-grid" id="placeGrid" aria-busy="true">
       <div class="place-card skeleton"></div><div class="place-card skeleton"></div><div class="place-card skeleton"></div><div class="place-card skeleton"></div>
     </div>
     <p class="empty-state" id="placesEmpty" hidden></p>
@@ -128,7 +129,7 @@
   <div class="container">
     <div class="section-heading"><span class="eyebrow">HAPPY TRAVELLERS</span><h2>What Our Customers Say</h2><p>Real experiences shared by people who travelled with us.</p></div>
     <div class="review-summary" id="reviewSummary" hidden></div>
-    <div class="review-grid" id="reviewGrid" aria-live="polite"></div>
+    <div class="review-grid" id="reviewGrid"></div>
     <p class="empty-state" id="reviewsEmpty" hidden>Reviews from our travellers will appear here soon.</p>
   </div>
 </section>
@@ -149,12 +150,12 @@
       <form class="contact-form" id="enquiryForm" novalidate>
         <h3>Plan Your Trip</h3>
         <label for="customerName">Full Name *</label><input id="customerName" name="name" type="text" placeholder="Enter your name" autocomplete="name" minlength="2" maxlength="100" required>
-        <label for="customerPhone">Mobile Number *</label><input id="customerPhone" name="phone" type="tel" inputmode="numeric" placeholder="10-digit mobile number" autocomplete="tel-national" pattern="[0-9]{10}" maxlength="10" required>
+        <label for="customerPhone">Mobile Number *</label><input id="customerPhone" name="phone" type="tel" inputmode="tel" placeholder="10-digit mobile number" autocomplete="tel" maxlength="24" required>
         <label for="customerDestination">Preferred Destination *</label><input id="customerDestination" name="destination" type="text" placeholder="e.g. Munnar, Ooty, Mysuru" minlength="2" maxlength="150" required>
         <div class="form-row"><div><label for="travelDate">Travel Date *</label><input id="travelDate" name="travel_date" type="date" required></div><div><label for="travellers">Travellers *</label><select id="travellers" name="travellers" required><option value="">Select</option><option>1 Person</option><option>2 People</option><option>3–5 People</option><option>6–10 People</option><option>More than 10</option></select></div></div>
         <label for="customerBudget">Approximate Budget Per Person</label><select id="customerBudget" name="budget"><option value="">Select your budget</option><option>Below ₹5,000</option><option>₹5,000–₹10,000</option><option>₹10,000–₹25,000</option><option>Above ₹25,000</option><option>Need a customized quote</option></select>
         <label for="customerMessage">Additional Requirements</label><textarea id="customerMessage" name="message" rows="3" maxlength="2000" placeholder="Places you'd like to visit, hotel preferences, pickup city…"></textarea>
-        <div class="hp-field" aria-hidden="true"><label for="companyWebsite">Leave this empty</label><input id="companyWebsite" name="company_website" type="text" tabindex="-1" autocomplete="off"></div>
+        <div class="hp-field" hidden><label for="hpCheck">Leave this empty</label><input id="hpCheck" name="hp_check" type="text" tabindex="-1" autocomplete="off"></div>
         <p class="form-error" id="formError" role="alert" hidden></p>
         <button type="submit" class="btn btn-orange form-submit" id="enquirySubmit">Send Enquiry</button>
         <p class="form-note">Your details are shared only with our team so we can plan your trip.</p>

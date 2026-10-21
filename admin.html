@@ -24,7 +24,7 @@
     <label for="loginPassword">Password</label>
     <div class="password-field">
       <input id="loginPassword" type="password" autocomplete="current-password" required>
-      <button type="button" class="show-password" id="togglePassword" aria-label="Show password" aria-pressed="false">Show</button>
+      <button type="button" class="show-password" id="togglePassword" aria-label="Show password">Show</button>
     </div>
     <p class="form-error" id="loginError" role="alert" hidden></p>
     <button type="submit" class="btn btn-orange btn-block" id="loginSubmit">Sign in</button>
@@ -81,6 +81,7 @@
             <tbody id="enquiryRows"></tbody>
           </table>
         </div>
+        <p class="table-note" id="enquiryLimitNote" hidden></p>
         <p class="empty-state" id="enquiryEmpty" hidden></p>
       </div>
     </section>
@@ -118,17 +119,18 @@
 <!-- Enquiry details -->
 <dialog id="enquiryDialog" class="modal" aria-labelledby="enquiryDialogTitle">
   <form method="dialog" class="modal-body" id="enquiryForm">
-    <div class="modal-head"><h2 id="enquiryDialogTitle">Enquiry</h2><button value="cancel" class="close-btn" aria-label="Close" formnovalidate>×</button></div>
+    <div class="modal-head"><h2 id="enquiryDialogTitle">Enquiry</h2><button type="button" class="close-btn" aria-label="Close" data-close>×</button></div>
     <dl class="detail-list" id="enquiryDetails"></dl>
     <div class="contact-actions" id="enquiryContactActions"></div>
     <label for="enquiryStatus">Status</label>
     <select id="enquiryStatus"><option value="new">New</option><option value="contacted">Contacted</option><option value="booked">Booked</option><option value="closed">Closed</option></select>
     <label for="enquiryNotes">Your notes <small>(only visible to admins)</small></label>
     <textarea id="enquiryNotes" rows="3" maxlength="2000" placeholder="e.g. Called on 21 Oct, sending a quote for 2 nights in Munnar"></textarea>
+    <p class="form-error" id="enquiryError" role="alert" hidden></p>
     <div class="modal-actions">
       <button type="button" class="btn btn-danger-outline" id="deleteEnquiry">Delete</button>
       <span class="spacer"></span>
-      <button value="cancel" class="btn btn-ghost" formnovalidate>Cancel</button>
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
       <button type="submit" value="save" class="btn btn-navy" id="saveEnquiry">Save changes</button>
     </div>
   </form>
@@ -137,7 +139,7 @@
 <!-- Place form -->
 <dialog id="placeDialog" class="modal modal-wide" aria-labelledby="placeDialogTitle">
   <form method="dialog" class="modal-body" id="placeForm">
-    <div class="modal-head"><h2 id="placeDialogTitle">Add tourist place</h2><button value="cancel" class="close-btn" aria-label="Close" formnovalidate>×</button></div>
+    <div class="modal-head"><h2 id="placeDialogTitle">Add tourist place</h2><button type="button" class="close-btn" aria-label="Close" data-close>×</button></div>
     <div class="form-grid">
       <div class="span-2"><label for="placeName">Place name *</label><input id="placeName" name="name" required minlength="2" maxlength="120" placeholder="e.g. Rameswaram"></div>
       <div><label for="placeState">State *</label><select id="placeState" name="state" required><option value="">Select state</option><option>Tamil Nadu</option><option>Kerala</option><option>Karnataka</option></select></div>
@@ -150,8 +152,8 @@
         <div class="photo-picker">
           <div class="photo-preview" id="photoPreview"><span>No photo yet</span></div>
           <div class="photo-inputs">
+            <input type="file" id="placePhotoFile" accept="image/jpeg,image/png,image/webp" class="visually-hidden file-input">
             <label class="btn btn-ghost file-btn" for="placePhotoFile">Upload a photo</label>
-            <input type="file" id="placePhotoFile" accept="image/jpeg,image/png,image/webp" class="visually-hidden">
             <small>JPG, PNG or WebP. Large photos are resized automatically.</small>
             <label for="placeImageUrl" class="sub-label">…or paste an image link</label>
             <input id="placeImageUrl" name="image_url" type="url" maxlength="1000" placeholder="https://…" pattern="https://.*">
@@ -167,7 +169,7 @@
     <p class="form-error" id="placeError" role="alert" hidden></p>
     <div class="modal-actions">
       <span class="spacer"></span>
-      <button value="cancel" class="btn btn-ghost" formnovalidate>Cancel</button>
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
       <button type="submit" value="save" class="btn btn-navy" id="savePlace">Save place</button>
     </div>
   </form>
@@ -177,17 +179,17 @@
 <!-- Review form -->
 <dialog id="reviewDialog" class="modal" aria-labelledby="reviewDialogTitle">
   <form method="dialog" class="modal-body" id="reviewForm">
-    <div class="modal-head"><h2 id="reviewDialogTitle">Add review</h2><button value="cancel" class="close-btn" aria-label="Close" formnovalidate>×</button></div>
+    <div class="modal-head"><h2 id="reviewDialogTitle">Add review</h2><button type="button" class="close-btn" aria-label="Close" data-close>×</button></div>
     <div class="form-grid">
       <div><label for="reviewName">Customer name *</label><input id="reviewName" name="customer_name" required minlength="2" maxlength="80" placeholder="e.g. Priya R."></div>
       <div><label for="reviewLocation">From</label><input id="reviewLocation" name="customer_location" maxlength="80" placeholder="e.g. Chennai"></div>
       <fieldset class="span-2 rating-field"><legend>Rating *</legend>
         <div class="star-input" id="starInput">
-          <input type="radio" name="rating" id="rating5" value="5" checked><label for="rating5" title="5 stars">★</label>
-          <input type="radio" name="rating" id="rating4" value="4"><label for="rating4" title="4 stars">★</label>
-          <input type="radio" name="rating" id="rating3" value="3"><label for="rating3" title="3 stars">★</label>
-          <input type="radio" name="rating" id="rating2" value="2"><label for="rating2" title="2 stars">★</label>
-          <input type="radio" name="rating" id="rating1" value="1"><label for="rating1" title="1 star">★</label>
+          <input type="radio" name="rating" id="rating1" value="1"><label for="rating1" title="1 star"><span aria-hidden="true">★</span><span class="visually-hidden">1 star</span></label>
+          <input type="radio" name="rating" id="rating2" value="2"><label for="rating2" title="2 stars"><span aria-hidden="true">★</span><span class="visually-hidden">2 stars</span></label>
+          <input type="radio" name="rating" id="rating3" value="3"><label for="rating3" title="3 stars"><span aria-hidden="true">★</span><span class="visually-hidden">3 stars</span></label>
+          <input type="radio" name="rating" id="rating4" value="4"><label for="rating4" title="4 stars"><span aria-hidden="true">★</span><span class="visually-hidden">4 stars</span></label>
+          <input type="radio" name="rating" id="rating5" value="5" checked><label for="rating5" title="5 stars"><span aria-hidden="true">★</span><span class="visually-hidden">5 stars</span></label>
         </div>
       </fieldset>
       <div class="span-2"><label for="reviewTrip">Trip taken</label><input id="reviewTrip" name="trip_name" maxlength="120" list="tripOptions" placeholder="e.g. Kerala Honeymoon Retreat"></div>
@@ -197,7 +199,7 @@
     <p class="form-error" id="reviewError" role="alert" hidden></p>
     <div class="modal-actions">
       <span class="spacer"></span>
-      <button value="cancel" class="btn btn-ghost" formnovalidate>Cancel</button>
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
       <button type="submit" value="save" class="btn btn-navy" id="saveReview">Save review</button>
     </div>
   </form>

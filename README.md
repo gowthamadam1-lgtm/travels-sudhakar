@@ -8,7 +8,7 @@ Website for Sudhakar's travel business, covering tours in **Tamil Nadu, Kerala a
   - **Tourist Places**: add, edit, hide or delete places, with photo upload.
   - **Reviews**: add, edit, hide or delete customer reviews.
 
-  Changes show up on the public website immediately, with no rebuild or redeploy.
+  Changes show up on the public website with no rebuild or redeploy. New and edited places and reviews appear on open pages instantly. Hidden ones disappear from open pages within about two minutes, and straight away for anyone who loads or refreshes the page.
 
 It is a static site (plain HTML, CSS and JavaScript, no build step) backed by [Supabase](https://supabase.com).
 

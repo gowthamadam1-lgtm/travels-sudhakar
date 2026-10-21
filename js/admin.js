@@ -45,6 +45,84 @@
     return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true }));
   }
 
+  // Dialogs. Close buttons are type="button" so pressing Enter in a text field
+  // saves instead of closing. While a dialog is saving it can't be closed, and
+  // each opening gets its own session id so a slow save never acts on a dialog
+  // that has since been reopened for something else.
+  let dialogSession = 0;
+
+  function openDialog(dialog) {
+    dialog.dataset.session = String(++dialogSession);
+    dialog.dataset.returnFocus = (document.activeElement && document.activeElement.dataset.focusKey) || "";
+    dialog.showModal();
+    return dialog.dataset.session;
+  }
+
+  /** Shows a save error in the dialog if it is still open for the same item, otherwise as a toast. */
+  function reportDialogError(dialog, session, errorId, message) {
+    if (dialog.open && dialog.dataset.session === session) setFormError(errorId, message);
+    else showToast(message, "error");
+  }
+
+  function setBusy(dialog, busy) {
+    if (busy) dialog.dataset.busy = "true";
+    else delete dialog.dataset.busy;
+    dialog.querySelectorAll("[data-close]").forEach((button) => (button.disabled = busy));
+  }
+
+  function closeIfSame(dialog, session) {
+    if (dialog.open && dialog.dataset.session === session) dialog.close();
+  }
+
+  document.querySelectorAll("[data-close]").forEach((button) =>
+    button.addEventListener("click", () => {
+      const dialog = button.closest("dialog");
+      if (!dialog.dataset.busy) dialog.close();
+    })
+  );
+  // Chrome lets a page cancel only one Escape per click, so while a dialog is
+  // saving, stop the key itself before it becomes a close request.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Escape" && document.querySelector("dialog[data-busy]")) event.preventDefault();
+    },
+    true
+  );
+
+  document.querySelectorAll("dialog").forEach((dialog) => {
+    dialog.addEventListener("cancel", (event) => {
+      if (dialog.dataset.busy) event.preventDefault();
+    });
+    dialog.addEventListener("close", () => {
+      const key = dialog.dataset.returnFocus;
+      if (!key) return;
+      // The browser restores focus to the opener; if that button was re-rendered, find its replacement.
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (active && active !== document.body && active.isConnected && !dialog.contains(active)) return;
+        const target = document.querySelector(`[data-focus-key="${CSS.escape(key)}"]`);
+        if (target) target.focus();
+      });
+    });
+  });
+
+  /** Re-renders a list, then puts keyboard focus back on the same control (matched by data-focus-key). */
+  function keepFocus(container, render) {
+    const active = document.activeElement;
+    const key = active && container.contains(active) ? active.dataset.focusKey : null;
+    render();
+    if (!key) return;
+    const target = container.querySelector(`[data-focus-key="${CSS.escape(key)}"]`);
+    if (target) {
+      target.focus({ preventScroll: true });
+    } else {
+      // The item went away (deleted or filtered out): keep focus inside the list.
+      container.tabIndex = -1;
+      container.focus({ preventScroll: true });
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Sign in / out
   // ---------------------------------------------------------------------------
@@ -115,7 +193,7 @@
     const show = input.type === "password";
     input.type = show ? "text" : "password";
     event.currentTarget.textContent = show ? "Hide" : "Show";
-    event.currentTarget.setAttribute("aria-pressed", String(show));
+    event.currentTarget.setAttribute("aria-label", show ? "Hide password" : "Show password");
   });
 
   $("signOut").addEventListener("click", async () => {
@@ -144,10 +222,12 @@
 
   function renderStats() {
     const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    const newCount = data.enquiries.filter((e) => e.status === "new").length;
+    // When only the newest enquiries are loaded, exact totals come from the database.
+    const counts = data.enquiryCounts;
+    const newCount = counts ? counts.new : data.enquiries.filter((e) => e.status === "new").length;
     const thisWeek = data.enquiries.filter((e) => new Date(e.created_at).getTime() >= weekAgo).length;
     $("statNew").textContent = newCount;
-    $("statTotal").textContent = data.enquiries.length;
+    $("statTotal").textContent = counts ? counts.total : data.enquiries.length;
     $("statWeek").textContent = `${thisWeek} in the last 7 days`;
     $("newBadge").textContent = newCount;
     $("newBadge").hidden = newCount === 0;
@@ -169,14 +249,43 @@
   // ---------------------------------------------------------------------------
 
   let currentEnquiry = null;
+  let enquiriesRequest = 0;
+  const ENQUIRY_PAGE = 1000; // Supabase returns at most 1000 rows per request
+  const ENQUIRY_LIMIT = 5000;
 
   async function loadEnquiries() {
-    const { data: rows, error } = await db.from("enquiries").select("*").order("created_at", { ascending: false }).limit(1000);
-    if (error) {
-      showToast("Couldn't load enquiries: " + friendlyError(error), "error");
-      return;
+    const request = ++enquiriesRequest;
+    const rows = [];
+    for (let from = 0; from < ENQUIRY_LIMIT; from += ENQUIRY_PAGE) {
+      const { data: page, error } = await db
+        .from("enquiries")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, from + ENQUIRY_PAGE - 1);
+      if (request !== enquiriesRequest) return; // a newer refresh has started
+      if (error) {
+        showToast("Couldn't load enquiries: " + friendlyError(error), "error");
+        return;
+      }
+      rows.push(...page);
+      if (page.length < ENQUIRY_PAGE) break;
     }
+
+    let counts = null;
+    if (rows.length >= ENQUIRY_LIMIT) {
+      const [total, fresh] = await Promise.all([
+        db.from("enquiries").select("id", { count: "exact", head: true }),
+        db.from("enquiries").select("id", { count: "exact", head: true }).eq("status", "new"),
+      ]);
+      if (request !== enquiriesRequest) return;
+      if (!total.error && !fresh.error) counts = { total: total.count, new: fresh.count };
+    }
+
     data.enquiries = rows;
+    data.enquiryCounts = counts;
+    $("enquiryLimitNote").hidden = rows.length < ENQUIRY_LIMIT || (counts !== null && counts.total <= rows.length);
+    $("enquiryLimitNote").textContent = `Showing the newest ${ENQUIRY_LIMIT.toLocaleString("en-IN")} enquiries. Delete old ones you no longer need to see the rest.`;
     renderEnquiries();
     renderStats();
   }
@@ -189,7 +298,12 @@
   function statusSelect(enquiry, onChange) {
     return el(
       "select",
-      { class: "status-select status-" + enquiry.status, "aria-label": "Status for " + enquiry.name, onchange: onChange },
+      {
+        class: "status-select status-" + enquiry.status,
+        "aria-label": "Status for " + enquiry.name,
+        "data-focus-key": "status:" + enquiry.id,
+        onchange: onChange,
+      },
       Object.entries(STATUS_LABELS).map(([value, label]) => el("option", { value, selected: value === enquiry.status }, label))
     );
   }
@@ -206,7 +320,7 @@
           "div",
           {},
           el("span", { class: "cell-strong" }, enquiry.name),
-          el("span", { class: "cell-sub" }, el("a", { href: "tel:+91" + enquiry.phone }, enquiry.phone))
+          el("span", { class: "cell-sub" }, el("a", { href: "tel:+91" + enquiry.phone, "data-focus-key": "tel:" + enquiry.id }, enquiry.phone))
         )
       ),
       el("td", { "data-label": "Destination" }, enquiry.destination),
@@ -221,8 +335,16 @@
         el(
           "div",
           { class: "row-actions" },
-          el("button", { type: "button", class: "btn btn-ghost btn-small", onclick: () => openEnquiry(enquiry) }, "View"),
-          el("a", { class: "btn btn-ghost btn-small", href: whatsappToCustomer(enquiry), target: "_blank", rel: "noopener" }, "WhatsApp")
+          el(
+            "button",
+            { type: "button", class: "btn btn-ghost btn-small", "data-focus-key": "view:" + enquiry.id, onclick: () => openEnquiry(enquiry) },
+            "View"
+          ),
+          el(
+            "a",
+            { class: "btn btn-ghost btn-small", href: whatsappToCustomer(enquiry), target: "_blank", rel: "noopener", "data-focus-key": "wa:" + enquiry.id },
+            "WhatsApp"
+          )
         )
       )
     );
@@ -236,7 +358,7 @@
         (status === "all" || e.status === status) &&
         (!term || [e.name, e.phone, e.destination, e.message, e.admin_notes, e.budget].join(" ").toLowerCase().includes(term))
     );
-    $("enquiryRows").replaceChildren(...rows.map(enquiryRow));
+    keepFocus($("enquiryRows"), () => $("enquiryRows").replaceChildren(...rows.map(enquiryRow)));
     $("enquiryTable").hidden = rows.length === 0;
     $("enquiryEmpty").hidden = rows.length > 0;
     $("enquiryEmpty").textContent = data.enquiries.length
@@ -252,17 +374,22 @@
     renderStats();
   }
 
+  // Not disabled while saving: a disabled select loses keyboard focus, and arrow
+  // keys can change the value several times in a row. The latest choice wins.
   async function changeStatus(enquiry, select) {
-    const previous = enquiry.status;
-    select.disabled = true;
-    try {
-      await saveEnquiry(enquiry, { status: select.value });
-      showToast(`Marked as ${STATUS_LABELS[enquiry.status]}`, "success");
-    } catch (error) {
-      select.value = previous;
-      select.disabled = false;
-      showToast("Couldn't update the status: " + friendlyError(error), "error");
+    const status = select.value;
+    const attempt = (enquiry.statusAttempt = (enquiry.statusAttempt || 0) + 1);
+    const { data: saved, error } = await db.from("enquiries").update({ status }).eq("id", enquiry.id).select().maybeSingle();
+    if (attempt !== enquiry.statusAttempt) return; // a newer choice is on its way
+    if (error || !saved) {
+      renderEnquiries(); // puts the select back to the saved status
+      showToast("Couldn't update the status: " + friendlyError(error || "This enquiry may have been deleted."), "error");
+      return;
     }
+    Object.assign(enquiry, saved);
+    renderEnquiries();
+    renderStats();
+    showToast(`Marked as ${STATUS_LABELS[enquiry.status]}`, "success");
   }
 
   function openEnquiry(enquiry) {
@@ -285,34 +412,46 @@
     );
     $("enquiryStatus").value = enquiry.status;
     $("enquiryNotes").value = enquiry.admin_notes || "";
-    $("enquiryDialog").showModal();
+    setFormError("enquiryError", "");
+    openDialog($("enquiryDialog"));
   }
 
+  // Errors are shown inside the dialog: toasts sit behind an open modal.
   $("enquiryForm").addEventListener("submit", async (event) => {
-    if (event.submitter && event.submitter.value === "cancel") return;
     event.preventDefault();
+    const dialog = $("enquiryDialog");
+    const session = dialog.dataset.session;
+    const enquiry = currentEnquiry;
     const button = $("saveEnquiry");
+    setFormError("enquiryError", "");
     button.disabled = true;
+    setBusy(dialog, true);
     try {
-      await saveEnquiry(currentEnquiry, { status: $("enquiryStatus").value, admin_notes: $("enquiryNotes").value.trim() || null });
-      $("enquiryDialog").close();
+      await saveEnquiry(enquiry, { status: $("enquiryStatus").value, admin_notes: $("enquiryNotes").value.trim() || null });
+      setBusy(dialog, false);
+      closeIfSame(dialog, session);
       showToast("Enquiry updated", "success");
     } catch (error) {
-      showToast("Couldn't save: " + friendlyError(error), "error");
+      reportDialogError(dialog, session, "enquiryError", "Couldn't save: " + friendlyError(error));
     } finally {
       button.disabled = false;
+      setBusy(dialog, false);
     }
   });
 
+  // The confirmation opens on top of the enquiry dialog, so cancelling it keeps any unsaved edits.
   $("deleteEnquiry").addEventListener("click", async () => {
+    const dialog = $("enquiryDialog");
     const enquiry = currentEnquiry;
-    $("enquiryDialog").close();
     if (!(await confirmDelete("Delete this enquiry?", `The enquiry from ${enquiry.name} will be permanently deleted.`))) return;
+    setBusy(dialog, true);
     const { data: deleted, error } = await db.from("enquiries").delete().eq("id", enquiry.id).select("id");
+    setBusy(dialog, false);
     if (error || !deleted.length) {
-      showToast("Couldn't delete: " + friendlyError(error || "Not found"), "error");
+      setFormError("enquiryError", "Couldn't delete: " + friendlyError(error || "Not found"));
       return;
     }
+    dialog.close();
     data.enquiries = data.enquiries.filter((e) => e.id !== enquiry.id);
     renderEnquiries();
     renderStats();
@@ -330,8 +469,11 @@
   let pendingPhoto = null;
   let pendingPhotoUrl = null;
 
+  let placesRequest = 0;
   async function loadPlaces() {
+    const request = ++placesRequest;
     const { data: rows, error } = await db.from("places").select("*").order("sort_order").order("name");
+    if (request !== placesRequest) return; // a newer refresh has started
     if (error) {
       showToast("Couldn't load tourist places: " + friendlyError(error), "error");
       return;
@@ -385,9 +527,13 @@
       el(
         "div",
         { class: "item-actions" },
-        el("button", { type: "button", class: "btn btn-ghost btn-small", onclick: () => openPlaceDialog(place) }, "Edit"),
-        el("button", { type: "button", class: "btn btn-ghost btn-small", onclick: () => togglePublished("places", place) }, place.is_published ? "Hide" : "Show"),
-        el("button", { type: "button", class: "btn btn-danger-outline btn-small", onclick: () => deletePlace(place) }, "Delete")
+        el("button", { type: "button", class: "btn btn-ghost btn-small", "data-focus-key": "edit:" + place.id, onclick: () => openPlaceDialog(place) }, "Edit"),
+        el(
+          "button",
+          { type: "button", class: "btn btn-ghost btn-small", "data-focus-key": "toggle:" + place.id, onclick: () => togglePublished("places", place) },
+          place.is_published ? "Hide" : "Show"
+        ),
+        el("button", { type: "button", class: "btn btn-danger-outline btn-small", "data-focus-key": "delete:" + place.id, onclick: () => deletePlace(place) }, "Delete")
       )
     );
   }
@@ -400,7 +546,7 @@
         (stateFilter === "all" || p.state === stateFilter) &&
         (!term || [p.name, p.location, p.category, p.description].join(" ").toLowerCase().includes(term))
     );
-    $("placeList").replaceChildren(...rows.map(placeItem));
+    keepFocus($("placeList"), () => $("placeList").replaceChildren(...rows.map(placeItem)));
     $("placeEmpty").hidden = rows.length > 0;
     $("placeEmpty").textContent = data.places.length ? "No places match your search or filter." : "No tourist places yet. Click “Add tourist place” to add one.";
   }
@@ -461,7 +607,7 @@
     const src = pendingPhotoUrl || ($("placeImageUrl").validity.valid && $("placeImageUrl").value.trim());
     if (src) {
       const img = el("img", { src, alt: "Selected photo" });
-      img.addEventListener("error", () => preview.replaceChildren(el("span", {}, "Image link doesn't load")), { once: true });
+      img.addEventListener("error", () => img.isConnected && preview.replaceChildren(el("span", {}, "Image link doesn't load")), { once: true });
       preview.replaceChildren(img);
     } else {
       preview.replaceChildren(el("span", {}, "No photo yet"));
@@ -500,7 +646,7 @@
     }
     updatePhotoPreview();
     updateDescriptionCounter();
-    $("placeDialog").showModal();
+    openDialog($("placeDialog"));
   }
 
   $("placePhotoFile").addEventListener("change", (event) => {
@@ -540,50 +686,56 @@
   });
 
   $("placeForm").addEventListener("submit", async (event) => {
-    if (event.submitter && event.submitter.value === "cancel") return;
     event.preventDefault();
+    const dialog = $("placeDialog");
+    const session = dialog.dataset.session;
+    // Read everything now; the upload below can take a while.
+    const place = editingPlace;
+    const photo = pendingPhoto;
+    const record = {
+      name: $("placeName").value.trim(),
+      state: $("placeState").value,
+      location: $("placeLocation").value.trim() || null,
+      category: $("placeCategory").value.trim() || null,
+      best_time: $("placeBestTime").value.trim() || null,
+      description: $("placeDescription").value.trim(),
+      image_url: $("placeImageUrl").value.trim() || null,
+      image_credit: $("placeCredit").value.trim() || null,
+      image_credit_url: $("placeCreditUrl").value.trim() || null,
+      sort_order: Number.parseInt($("placeOrder").value, 10) || 0,
+      is_published: $("placePublished").checked,
+    };
+
     setFormError("placeError", "");
     const button = $("savePlace");
     button.disabled = true;
-    button.textContent = pendingPhoto ? "Uploading photo…" : "Saving…";
+    button.textContent = photo ? "Uploading photo…" : "Saving…";
+    setBusy(dialog, true);
 
     let uploadedUrl = null;
     try {
-      if (pendingPhoto) uploadedUrl = await uploadPhoto(pendingPhoto);
+      if (photo) record.image_url = uploadedUrl = await uploadPhoto(photo);
       button.textContent = "Saving…";
-      const record = {
-        name: $("placeName").value.trim(),
-        state: $("placeState").value,
-        location: $("placeLocation").value.trim() || null,
-        category: $("placeCategory").value.trim() || null,
-        best_time: $("placeBestTime").value.trim() || null,
-        description: $("placeDescription").value.trim(),
-        image_url: uploadedUrl || $("placeImageUrl").value.trim() || null,
-        image_credit: $("placeCredit").value.trim() || null,
-        image_credit_url: $("placeCreditUrl").value.trim() || null,
-        sort_order: Number.parseInt($("placeOrder").value, 10) || 0,
-        is_published: $("placePublished").checked,
-      };
-      const query = editingPlace ? db.from("places").update(record).eq("id", editingPlace.id) : db.from("places").insert(record);
+      const query = place ? db.from("places").update(record).eq("id", place.id) : db.from("places").insert(record);
       const { data: saved, error } = await query.select().maybeSingle();
       if (error || !saved) throw error || new Error("This place could not be saved. It may have been deleted.");
 
-      const previousUrl = editingPlace && editingPlace.image_url;
-      const wasEditing = Boolean(editingPlace);
       upsertLocal(data.places, saved);
       sortPlaces();
       renderPlaces();
       renderStats();
-      $("placeDialog").close();
-      if (previousUrl && previousUrl !== saved.image_url) await removeUnusedPhoto(previousUrl);
+      setBusy(dialog, false);
+      closeIfSame(dialog, session);
+      if (place && place.image_url && place.image_url !== saved.image_url) await removeUnusedPhoto(place.image_url);
       showToast(
-        wasEditing ? `“${saved.name}” updated` : saved.is_published ? `“${saved.name}” added and now showing on the website` : `“${saved.name}” added (hidden)`,
+        place ? `“${saved.name}” updated` : saved.is_published ? `“${saved.name}” added and now showing on the website` : `“${saved.name}” added (hidden)`,
         "success"
       );
     } catch (error) {
       if (uploadedUrl) await removeUnusedPhoto(uploadedUrl);
-      setFormError("placeError", friendlyError(error));
+      reportDialogError(dialog, session, "placeError", "Couldn't save the place: " + friendlyError(error));
     } finally {
+      setBusy(dialog, false);
       button.disabled = false;
       button.textContent = "Save place";
     }
@@ -613,8 +765,11 @@
 
   let editingReview = null;
 
+  let reviewsRequest = 0;
   async function loadReviews() {
+    const request = ++reviewsRequest;
     const { data: rows, error } = await db.from("reviews").select("*").order("created_at", { ascending: false });
+    if (request !== reviewsRequest) return; // a newer refresh has started
     if (error) {
       showToast("Couldn't load reviews: " + friendlyError(error), "error");
       return;
@@ -631,7 +786,7 @@
       el(
         "div",
         { class: "review-top" },
-        el("span", { class: "stars", "aria-label": `${review.rating} out of 5 stars` }, stars(review.rating)),
+        el("span", { class: "stars", role: "img", "aria-label": `${review.rating} out of 5 stars` }, stars(review.rating)),
         el("span", { class: "pill " + (review.is_published ? "pill-shown" : "pill-hidden") }, review.is_published ? "Shown" : "Hidden")
       ),
       el("blockquote", {}, review.review_text),
@@ -646,15 +801,19 @@
       el(
         "div",
         { class: "item-actions" },
-        el("button", { type: "button", class: "btn btn-ghost btn-small", onclick: () => openReviewDialog(review) }, "Edit"),
-        el("button", { type: "button", class: "btn btn-ghost btn-small", onclick: () => togglePublished("reviews", review) }, review.is_published ? "Hide" : "Show"),
-        el("button", { type: "button", class: "btn btn-danger-outline btn-small", onclick: () => deleteReview(review) }, "Delete")
+        el("button", { type: "button", class: "btn btn-ghost btn-small", "data-focus-key": "edit:" + review.id, onclick: () => openReviewDialog(review) }, "Edit"),
+        el(
+          "button",
+          { type: "button", class: "btn btn-ghost btn-small", "data-focus-key": "toggle:" + review.id, onclick: () => togglePublished("reviews", review) },
+          review.is_published ? "Hide" : "Show"
+        ),
+        el("button", { type: "button", class: "btn btn-danger-outline btn-small", "data-focus-key": "delete:" + review.id, onclick: () => deleteReview(review) }, "Delete")
       )
     );
   }
 
   function renderReviews() {
-    $("reviewList").replaceChildren(...data.reviews.map(reviewItem));
+    keepFocus($("reviewList"), () => $("reviewList").replaceChildren(...data.reviews.map(reviewItem)));
     $("reviewEmpty").hidden = data.reviews.length > 0;
   }
 
@@ -671,41 +830,46 @@
       $("reviewText").value = review.review_text;
       $("reviewPublished").checked = review.is_published;
     }
-    $("reviewDialog").showModal();
+    openDialog($("reviewDialog"));
   }
 
   $("reviewForm").addEventListener("submit", async (event) => {
-    if (event.submitter && event.submitter.value === "cancel") return;
     event.preventDefault();
+    const dialog = $("reviewDialog");
+    const session = dialog.dataset.session;
+    const review = editingReview;
+    const record = {
+      customer_name: $("reviewName").value.trim(),
+      customer_location: $("reviewLocation").value.trim() || null,
+      rating: Number(new FormData($("reviewForm")).get("rating")),
+      trip_name: $("reviewTrip").value.trim() || null,
+      review_text: $("reviewText").value.trim(),
+      is_published: $("reviewPublished").checked,
+    };
+
     setFormError("reviewError", "");
     const button = $("saveReview");
     button.disabled = true;
     button.textContent = "Saving…";
+    setBusy(dialog, true);
     try {
-      const record = {
-        customer_name: $("reviewName").value.trim(),
-        customer_location: $("reviewLocation").value.trim() || null,
-        rating: Number(new FormData($("reviewForm")).get("rating")),
-        trip_name: $("reviewTrip").value.trim() || null,
-        review_text: $("reviewText").value.trim(),
-        is_published: $("reviewPublished").checked,
-      };
-      const query = editingReview ? db.from("reviews").update(record).eq("id", editingReview.id) : db.from("reviews").insert(record);
+      const query = review ? db.from("reviews").update(record).eq("id", review.id) : db.from("reviews").insert(record);
       const { data: saved, error } = await query.select().maybeSingle();
       if (error || !saved) throw error || new Error("This review could not be saved. It may have been deleted.");
-      const wasEditing = Boolean(editingReview);
       upsertLocal(data.reviews, saved);
       data.reviews.sort((a, b) => b.created_at.localeCompare(a.created_at));
       renderReviews();
       renderStats();
-      $("reviewDialog").close();
+      setBusy(dialog, false);
+      closeIfSame(dialog, session);
       showToast(
-        wasEditing ? "Review updated" : saved.is_published ? "Review added and now showing on the website" : "Review added (hidden)",
+        review ? "Review updated" : saved.is_published ? "Review added and now showing on the website" : "Review added (hidden)",
         "success"
       );
     } catch (error) {
-      setFormError("reviewError", friendlyError(error));
+      reportDialogError(dialog, session, "reviewError", "Couldn't save the review: " + friendlyError(error));
     } finally {
+      setBusy(dialog, false);
       button.disabled = false;
       button.textContent = "Save review";
     }

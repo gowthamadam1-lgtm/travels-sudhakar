@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="TUNIJUL Tours and Travels plans tours across Tamil Nadu, Kerala and Karnataka: temple tours, hill stations, backwaters, family holidays and customised trips.">
+<title>TUNIJUL Tours and Travels | Tamil Nadu, Kerala &amp; Karnataka Tours</title>
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="navbar">
+  <div class="nav-inner">
+    <a href="#home" class="logo-link" aria-label="TUNIJUL Tours and Travels home"><img src="assets/logo.png" alt="TUNIJUL Tours and Travels logo" class="logo-img" width="417" height="240"></a>
+    <nav class="nav-links" id="navLinks" aria-label="Main">
+      <a href="#home">Home</a><a href="#destinations">Destinations</a><a href="#places">Tourist Places</a><a href="#packages">Tour Packages</a><a href="#services">Services</a><a href="#reviews">Reviews</a><a class="nav-cta" href="#contact">Plan Your Trip</a>
+    </nav>
+    <a class="admin-login" href="admin.html"><span aria-hidden="true">🔒</span> Admin Login</a>
+    <button class="menu-toggle" id="menuToggle" aria-label="Toggle navigation" aria-expanded="false" aria-controls="navLinks">☰</button>
+  </div>
+</header>
+
+<main>
+<section class="hero" id="home">
+  <div class="hero-content">
+    <span class="kicker">TAMIL NADU · KERALA · KARNATAKA</span>
+    <h1>Discover Places.<br><span>Create Memories.</span></h1>
+    <p>From ancient temples to misty hill stations and peaceful backwaters, explore the best of South India with TUNIJUL Tours and Travels. Let us help you plan a journey that feels truly yours.</p>
+    <div class="button-row"><a href="#places" class="btn btn-orange">Explore Tourist Places →</a><a href="#contact" class="btn btn-outline">Plan My Trip</a></div>
+  </div>
+  <div class="hero-note">✈ Memorable Journeys Begin With Us</div>
+</section>
+
+<div class="container search-wrap">
+  <form class="search-box" id="searchForm" role="search">
+    <div class="field"><label for="destinationSearch">WHERE DO YOU WANT TO GO?</label><input id="destinationSearch" type="search" placeholder="e.g. Ooty, Munnar, Hampi" autocomplete="off"></div>
+    <div class="field"><label for="stateSearch">STATE</label><select id="stateSearch"><option value="all">All States</option><option>Tamil Nadu</option><option>Kerala</option><option>Karnataka</option></select></div>
+    <button class="btn btn-orange" type="submit">Find My Trip</button>
+  </form>
+</div>
+
+<section class="section" id="destinations">
+  <div class="container">
+    <div class="section-heading"><span class="eyebrow">EXPLORE SOUTH INDIA</span><h2>Where We Travel</h2><p>We plan tours across three beautiful states, each with its own culture, food and landscapes.</p></div>
+    <div class="state-grid">
+      <article class="destination-card">
+        <img src="https://commons.wikimedia.org/wiki/Special:FilePath/Madurai_Meenakshi_Amman_Temple_Gopuram_view.jpg?width=960" alt="Gopuram of the Meenakshi Amman Temple, Madurai" loading="lazy">
+        <div class="destination-info"><span class="tag">TEMPLES &amp; HILL STATIONS</span><h3>Tamil Nadu</h3><p>Ancient Dravidian temples, the Nilgiri and Palani hills, UNESCO heritage sites and the shores of Kanyakumari.</p><button class="text-link state-link" type="button" data-state="Tamil Nadu">Explore Tamil Nadu <span class="state-count" data-count-for="Tamil Nadu"></span> →</button></div>
+      </article>
+      <article class="destination-card">
+        <img src="https://commons.wikimedia.org/wiki/Special:FilePath/Alappuzha_Boat_Beauty_W.jpg?width=960" alt="Houseboat on the Alappuzha backwaters, Kerala" loading="lazy">
+        <div class="destination-info"><span class="tag">BACKWATERS &amp; TEA GARDENS</span><h3>Kerala</h3><p>Houseboat cruises, misty tea estates, wildlife reserves, historic Kochi and cliff-top beaches.</p><button class="text-link state-link" type="button" data-state="Kerala">Explore Kerala <span class="state-count" data-count-for="Kerala"></span> →</button></div>
+      </article>
+      <article class="destination-card">
+        <img src="https://commons.wikimedia.org/wiki/Special:FilePath/Mysore_Palace_Morning.jpg?width=960" alt="Mysuru Palace, Karnataka" loading="lazy">
+        <div class="destination-info"><span class="tag">PALACES &amp; HERITAGE</span><h3>Karnataka</h3><p>Royal Mysuru, the ruins of Hampi, the coffee hills of Coorg and Chikkamagaluru, and roaring waterfalls.</p><button class="text-link state-link" type="button" data-state="Karnataka">Explore Karnataka <span class="state-count" data-count-for="Karnataka"></span> →</button></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section places-section" id="places">
+  <div class="container">
+    <div class="section-heading"><span class="eyebrow">MUST-VISIT SPOTS</span><h2>Popular Tourist Places</h2><p>Handpicked places across Tamil Nadu, Kerala and Karnataka. Tell us which ones you'd like to see and we'll plan the trip.</p></div>
+    <div class="filters" id="placeFilters" role="group" aria-label="Filter tourist places by state">
+      <button class="filter-btn active" type="button" data-state="all" aria-pressed="true">All States</button>
+      <button class="filter-btn" type="button" data-state="Tamil Nadu" aria-pressed="false">Tamil Nadu</button>
+      <button class="filter-btn" type="button" data-state="Kerala" aria-pressed="false">Kerala</button>
+      <button class="filter-btn" type="button" data-state="Karnataka" aria-pressed="false">Karnataka</button>
+    </div>
+    <p class="search-summary" id="searchSummary" hidden></p>
+    <div class="place-grid" id="placeGrid" aria-live="polite">
+      <div class="place-card skeleton"></div><div class="place-card skeleton"></div><div class="place-card skeleton"></div><div class="place-card skeleton"></div>
+    </div>
+    <p class="empty-state" id="placesEmpty" hidden></p>
+  </div>
+</section>
+
+<section class="section packages-section" id="packages">
+  <div class="container">
+    <div class="section-heading"><span class="eyebrow">HANDPICKED EXPERIENCES</span><h2>Popular Tour Packages</h2><p>Choose a trip that suits your interests, time and budget.</p></div>
+    <div class="filters" id="packageFilters" role="group" aria-label="Filter packages by travel type">
+      <button class="filter-btn active" type="button" data-filter="all" aria-pressed="true">All Packages</button><button class="filter-btn" type="button" data-filter="family" aria-pressed="false">Family</button><button class="filter-btn" type="button" data-filter="honeymoon" aria-pressed="false">Honeymoon</button><button class="filter-btn" type="button" data-filter="temple" aria-pressed="false">Temple Tours</button><button class="filter-btn" type="button" data-filter="adventure" aria-pressed="false">Adventure</button>
+    </div>
+    <div class="package-grid" id="packageGrid">
+      <article class="package-card" data-category="family"><div class="package-image"><img src="https://commons.wikimedia.org/wiki/Special:FilePath/Ooty_lake_and_boat_house.jpg?width=960" alt="Ooty Lake and boat house" loading="lazy"><span class="badge">FAMILY FAVOURITE</span></div><div class="package-details"><p class="package-location">📍 Ooty &amp; Coonoor, Tamil Nadu</p><h3>Ooty Hill Station Escape</h3><p class="package-description">Enjoy green landscapes, the toy train, tea gardens, scenic viewpoints and relaxing mountain weather.</p><div class="package-meta"><span>🗓 3 Days / 2 Nights</span><span>👨‍👩‍👧 Family</span></div><div class="package-footer"><div><span class="price-label">Starting from</span><span class="price">₹5,999</span><span class="price-suffix"> / person</span></div><button class="btn btn-navy enquiry-btn" type="button" data-package="Ooty Hill Station Escape">Enquire</button></div></div></article>
+      <article class="package-card" data-category="honeymoon"><div class="package-image"><img src="https://commons.wikimedia.org/wiki/Special:FilePath/Alappuzha_Boat_Beauty_W.jpg?width=960" alt="Houseboat on the Kerala backwaters" loading="lazy"><span class="badge">ROMANTIC GETAWAY</span></div><div class="package-details"><p class="package-location">📍 Munnar &amp; Alleppey, Kerala</p><h3>Kerala Honeymoon Retreat</h3><p class="package-description">Experience tea plantations, peaceful surroundings and a private houseboat stay on the backwaters.</p><div class="package-meta"><span>🗓 4 Days / 3 Nights</span><span>❤️ Couples</span></div><div class="package-footer"><div><span class="price-label">Starting from</span><span class="price">₹9,999</span><span class="price-suffix"> / person</span></div><button class="btn btn-navy enquiry-btn" type="button" data-package="Kerala Honeymoon Retreat">Enquire</button></div></div></article>
+      <article class="package-card" data-category="temple"><div class="package-image"><img src="https://commons.wikimedia.org/wiki/Special:FilePath/Thanjavur_Brihadeeswara_Temple_side_view.JPG?width=960" alt="Brihadeeswarar Temple, Thanjavur" loading="lazy"><span class="badge">CULTURAL JOURNEY</span></div><div class="package-details"><p class="package-location">📍 Madurai, Thanjavur &amp; Rameswaram</p><h3>Tamil Nadu Temple Trail</h3><p class="package-description">Discover famous temples, local traditions and Tamil Nadu's magnificent architectural heritage.</p><div class="package-meta"><span>🗓 3 Days / 2 Nights</span><span>🛕 Pilgrimage</span></div><div class="package-footer"><div><span class="price-label">Starting from</span><span class="price">₹6,499</span><span class="price-suffix"> / person</span></div><button class="btn btn-navy enquiry-btn" type="button" data-package="Tamil Nadu Temple Trail">Enquire</button></div></div></article>
+      <article class="package-card" data-category="adventure"><div class="package-image"><img src="https://commons.wikimedia.org/wiki/Special:FilePath/Abbey_Falls_in_Madikeri_,_Coorg.jpg?width=960" alt="Abbey Falls, Coorg" loading="lazy"><span class="badge">NATURE ESCAPE</span></div><div class="package-details"><p class="package-location">📍 Coorg &amp; Mysuru, Karnataka</p><h3>Coorg &amp; Mysuru Explorer</h3><p class="package-description">Walk through coffee estates, chase waterfalls and finish with the royal Mysuru Palace.</p><div class="package-meta"><span>🗓 4 Days / 3 Nights</span><span>🌿 Nature</span></div><div class="package-footer"><div><span class="price-label">Starting from</span><span class="price">₹6,999</span><span class="price-suffix"> / person</span></div><button class="btn btn-navy enquiry-btn" type="button" data-package="Coorg &amp; Mysuru Explorer">Enquire</button></div></div></article>
+    </div>
+    <p class="price-note">Indicative starting prices per person. The final cost depends on travel dates, group size, hotel category and inclusions.</p>
+  </div>
+</section>
+
+<section class="section why-section" id="about">
+  <div class="container">
+    <div class="section-heading"><span class="eyebrow">THE TUNIJUL EXPERIENCE</span><h2>Why Travel With Us?</h2><p>Your comfort, convenience and memorable experiences are at the heart of every journey.</p></div>
+    <div class="features-grid">
+      <div class="feature-card"><div class="feature-icon">🚗</div><h3>Comfortable Travel</h3><p>Travel options designed for comfortable journeys with family and friends.</p></div>
+      <div class="feature-card"><div class="feature-icon">🧭</div><h3>Customized Packages</h3><p>Plan your journey around your destinations, budget and schedule.</p></div>
+      <div class="feature-card"><div class="feature-icon">💰</div><h3>Budget-Friendly Options</h3><p>Explore travel options that suit different budgets and requirements.</p></div>
+      <div class="feature-card"><div class="feature-icon">🤝</div><h3>Personal Support</h3><p>Get help from Sudhakar and the team with your itinerary and travel questions.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="custom-banner">
+  <div><span class="kicker">YOUR TRIP, YOUR WAY</span><h2>Have a Destination in Mind?</h2><p>Tell us where you want to go. We can help plan a trip around your preferences, dates and budget.</p></div>
+  <a href="#contact" class="btn btn-light">Customize My Trip →</a>
+</section>
+
+<section class="section" id="services">
+  <div class="container">
+    <div class="section-heading"><span class="eyebrow">TRAVEL MADE SIMPLE</span><h2>Our Travel Services</h2><p>Everything you need to plan a comfortable journey.</p></div>
+    <div class="services-grid">
+      <div class="service-card"><span class="service-icon">🗺️</span><h3>Tour Packages</h3><p>Tours across Tamil Nadu, Kerala and Karnataka, and personalised holiday itineraries.</p></div>
+      <div class="service-card"><span class="service-icon">🚘</span><h3>Car Rentals</h3><p>Travel options for individuals, families and groups.</p></div>
+      <div class="service-card"><span class="service-icon">🏨</span><h3>Hotel Assistance</h3><p>Help finding accommodation for your travel plans.</p></div>
+      <div class="service-card"><span class="service-icon">🛕</span><h3>Pilgrimage Tours</h3><p>Plan visits to temples and important spiritual destinations.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="section reviews-section" id="reviews">
+  <div class="container">
+    <div class="section-heading"><span class="eyebrow">HAPPY TRAVELLERS</span><h2>What Our Customers Say</h2><p>Real experiences shared by people who travelled with us.</p></div>
+    <div class="review-summary" id="reviewSummary" hidden></div>
+    <div class="review-grid" id="reviewGrid" aria-live="polite"></div>
+    <p class="empty-state" id="reviewsEmpty" hidden>Reviews from our travellers will appear here soon.</p>
+  </div>
+</section>
+
+<section class="section contact-section" id="contact">
+  <div class="container contact-layout">
+    <div class="contact-info"><span class="eyebrow">LET'S PLAN YOUR JOURNEY</span><h2>Tell Us About Your Dream Trip</h2><p>Share your travel requirements with us and we'll help you explore suitable options.</p>
+      <div class="contact-point"><span>✈️</span><div><strong>Choose Your Destination</strong><p>Tell us where you would like to travel.</p></div></div>
+      <div class="contact-point"><span>📅</span><div><strong>Select Your Travel Dates</strong><p>Share your preferred dates and trip duration.</p></div></div>
+      <div class="contact-point"><span>💬</span><div><strong>Receive Travel Assistance</strong><p>Discuss your budget and travel preferences with us.</p></div></div>
+      <div class="owner-card" id="ownerCard">
+        <strong>Talk to <span data-config="owner">Sudhakar</span></strong>
+        <ul class="contact-list" id="contactList"></ul>
+        <p class="muted" id="contactPending">Phone and email details will be added here soon. Send us an enquiry and we'll get back to you.</p>
+      </div>
+    </div>
+    <div class="contact-form-wrap">
+      <form class="contact-form" id="enquiryForm" novalidate>
+        <h3>Plan Your Trip</h3>
+        <label for="customerName">Full Name *</label><input id="customerName" name="name" type="text" placeholder="Enter your name" autocomplete="name" minlength="2" maxlength="100" required>
+        <label for="customerPhone">Mobile Number *</label><input id="customerPhone" name="phone" type="tel" inputmode="numeric" placeholder="10-digit mobile number" autocomplete="tel-national" pattern="[0-9]{10}" maxlength="10" required>
+        <label for="customerDestination">Preferred Destination *</label><input id="customerDestination" name="destination" type="text" placeholder="e.g. Munnar, Ooty, Mysuru" minlength="2" maxlength="150" required>
+        <div class="form-row"><div><label for="travelDate">Travel Date *</label><input id="travelDate" name="travel_date" type="date" required></div><div><label for="travellers">Travellers *</label><select id="travellers" name="travellers" required><option value="">Select</option><option>1 Person</option><option>2 People</option><option>3–5 People</option><option>6–10 People</option><option>More than 10</option></select></div></div>
+        <label for="customerBudget">Approximate Budget Per Person</label><select id="customerBudget" name="budget"><option value="">Select your budget</option><option>Below ₹5,000</option><option>₹5,000–₹10,000</option><option>₹10,000–₹25,000</option><option>Above ₹25,000</option><option>Need a customized quote</option></select>
+        <label for="customerMessage">Additional Requirements</label><textarea id="customerMessage" name="message" rows="3" maxlength="2000" placeholder="Places you'd like to visit, hotel preferences, pickup city…"></textarea>
+        <div class="hp-field" aria-hidden="true"><label for="companyWebsite">Leave this empty</label><input id="companyWebsite" name="company_website" type="text" tabindex="-1" autocomplete="off"></div>
+        <p class="form-error" id="formError" role="alert" hidden></p>
+        <button type="submit" class="btn btn-orange form-submit" id="enquirySubmit">Send Enquiry</button>
+        <p class="form-note">Your details are shared only with our team so we can plan your trip.</p>
+      </form>
+      <div class="contact-form form-success" id="enquirySuccess" hidden tabindex="-1">
+        <div class="success-icon" aria-hidden="true">✓</div>
+        <h3>Thank you, <span id="successName"></span>!</h3>
+        <p>We've received your trip requirements and will contact you on <strong id="successPhone"></strong> soon.</p>
+        <div class="button-row center"><a class="btn btn-whatsapp" id="successWhatsApp" target="_blank" rel="noopener" hidden>Chat on WhatsApp</a><button class="btn btn-navy" type="button" id="newEnquiry">Send another enquiry</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand"><a href="#home"><img src="assets/logo.png" alt="TUNIJUL Tours and Travels logo" class="footer-logo" width="417" height="240"></a><p>Discover new destinations and create unforgettable travel memories across Tamil Nadu, Kerala and Karnataka with TUNIJUL Tours and Travels.</p></div>
+      <div class="footer-col"><h3>Quick Links</h3><a href="#destinations">Destinations</a><a href="#places">Tourist Places</a><a href="#packages">Tour Packages</a><a href="#reviews">Reviews</a><a href="admin.html">Admin Login</a></div>
+      <div class="footer-col"><h3>We Travel To</h3><button type="button" class="footer-link state-link" data-state="Tamil Nadu">Tamil Nadu</button><button type="button" class="footer-link state-link" data-state="Kerala">Kerala</button><button type="button" class="footer-link state-link" data-state="Karnataka">Karnataka</button><a href="#packages">Temple Tours</a></div>
+      <div class="footer-col"><h3>Contact</h3><p>Owner: <span data-config="owner">Sudhakar</span></p><div id="footerContact"></div><a href="#contact">Send an Enquiry</a></div>
+    </div>
+    <div class="footer-bottom"><p>© <span id="currentYear"></span> TUNIJUL Tours and Travels. All rights reserved.</p><p>Place photos: Wikimedia Commons contributors (credited on each photo).</p></div>
+  </div>
+</footer>
+
+<a class="floating-wa" id="floatingWhatsApp" target="_blank" rel="noopener" hidden aria-label="Chat with us on WhatsApp">☏ WhatsApp</a>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/vendor/supabase-js-2.117.2.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

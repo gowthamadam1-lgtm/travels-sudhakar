@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en" data-page="admin">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Admin Portal | TUNIJUL Tours and Travels</title>
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/admin.css">
+</head>
+<body>
+
+<!-- Login -->
+<div class="login-view" id="loginView" hidden>
+  <form class="login-card" id="loginForm">
+    <a href="index.html"><img src="assets/logo.png" alt="TUNIJUL Tours and Travels" class="login-logo" width="417" height="240"></a>
+    <h1>Admin Login</h1>
+    <p class="login-intro">Sign in to manage trip enquiries, tourist places and customer reviews.</p>
+    <label for="loginEmail">Email</label>
+    <input id="loginEmail" type="email" autocomplete="username" required>
+    <label for="loginPassword">Password</label>
+    <div class="password-field">
+      <input id="loginPassword" type="password" autocomplete="current-password" required>
+      <button type="button" class="show-password" id="togglePassword" aria-label="Show password" aria-pressed="false">Show</button>
+    </div>
+    <p class="form-error" id="loginError" role="alert" hidden></p>
+    <button type="submit" class="btn btn-orange btn-block" id="loginSubmit">Sign in</button>
+    <a href="index.html" class="back-link">← Back to website</a>
+  </form>
+</div>
+
+<!-- Loading -->
+<div class="loading-view" id="loadingView"><div class="spinner" aria-hidden="true"></div><p>Loading…</p></div>
+
+<!-- Admin app -->
+<div class="admin-app" id="appView" hidden>
+  <aside class="sidebar">
+    <a href="index.html" class="sidebar-logo" target="_blank" rel="noopener"><img src="assets/logo.png" alt="TUNIJUL Tours and Travels" width="417" height="240"></a>
+    <nav class="side-nav" aria-label="Admin sections">
+      <button type="button" class="nav-item active" data-panel="overview"><span aria-hidden="true">📋</span> Overview <span class="nav-badge" id="newBadge" hidden></span></button>
+      <button type="button" class="nav-item" data-panel="places"><span aria-hidden="true">🏞️</span> Tourist Places</button>
+      <button type="button" class="nav-item" data-panel="reviews"><span aria-hidden="true">⭐</span> Reviews</button>
+    </nav>
+    <div class="sidebar-footer">
+      <a href="index.html" target="_blank" rel="noopener" class="side-link">View website ↗</a>
+      <button type="button" class="side-link" id="signOut">Sign out</button>
+    </div>
+  </aside>
+
+  <main class="admin-main">
+    <header class="topbar">
+      <div><p class="eyebrow">ADMIN PORTAL</p><h1 id="panelTitle">Overview</h1></div>
+      <div class="user-chip"><span class="avatar" id="userInitial" aria-hidden="true">S</span><span><strong id="userName">Admin</strong><small id="userEmail"></small></span></div>
+    </header>
+
+    <!-- Overview -->
+    <section class="panel" id="panel-overview">
+      <div class="stats-grid">
+        <div class="stat-card stat-new"><span class="stat-label">New enquiries</span><strong id="statNew">–</strong><small>Waiting for a reply</small></div>
+        <div class="stat-card"><span class="stat-label">Total enquiries</span><strong id="statTotal">–</strong><small id="statWeek"></small></div>
+        <div class="stat-card"><span class="stat-label">Tourist places</span><strong id="statPlaces">–</strong><small id="statPlacesHidden"></small></div>
+        <div class="stat-card"><span class="stat-label">Customer reviews</span><strong id="statReviews">–</strong><small id="statRating"></small></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h2>User Requirements</h2><p class="card-sub">Trip enquiries sent from the “Plan Your Trip” form on the website.</p></div>
+          <div class="toolbar">
+            <input type="search" id="enquirySearch" placeholder="Search name, phone, destination…" aria-label="Search enquiries">
+            <select id="enquiryStatusFilter" aria-label="Filter by status">
+              <option value="all">All statuses</option><option value="new">New</option><option value="contacted">Contacted</option><option value="booked">Booked</option><option value="closed">Closed</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="enquiryTable">
+            <thead><tr><th>Received</th><th>Customer</th><th>Destination</th><th>Travel date</th><th>Travellers</th><th>Budget</th><th>Requirements</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody id="enquiryRows"></tbody>
+          </table>
+        </div>
+        <p class="empty-state" id="enquiryEmpty" hidden></p>
+      </div>
+    </section>
+
+    <!-- Places -->
+    <section class="panel" id="panel-places" hidden>
+      <div class="card">
+        <div class="card-head">
+          <div><h2>Tourist Places</h2><p class="card-sub">Places marked “Shown” appear on the website straight away.</p></div>
+          <div class="toolbar">
+            <input type="search" id="placeSearch" placeholder="Search places…" aria-label="Search places">
+            <select id="placeStateFilter" aria-label="Filter by state"><option value="all">All states</option><option>Tamil Nadu</option><option>Kerala</option><option>Karnataka</option></select>
+            <button type="button" class="btn btn-orange" id="addPlace">+ Add tourist place</button>
+          </div>
+        </div>
+        <div class="item-grid" id="placeList"></div>
+        <p class="empty-state" id="placeEmpty" hidden></p>
+      </div>
+    </section>
+
+    <!-- Reviews -->
+    <section class="panel" id="panel-reviews" hidden>
+      <div class="card">
+        <div class="card-head">
+          <div><h2>Customer Reviews</h2><p class="card-sub">Add reviews your customers have shared with you. Shown reviews appear on the website straight away.</p></div>
+          <div class="toolbar"><button type="button" class="btn btn-orange" id="addReview">+ Add review</button></div>
+        </div>
+        <div class="review-list" id="reviewList"></div>
+        <p class="empty-state" id="reviewEmpty" hidden>No reviews yet. Click “Add review” to publish your first customer review.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Enquiry details -->
+<dialog id="enquiryDialog" class="modal" aria-labelledby="enquiryDialogTitle">
+  <form method="dialog" class="modal-body" id="enquiryForm">
+    <div class="modal-head"><h2 id="enquiryDialogTitle">Enquiry</h2><button value="cancel" class="close-btn" aria-label="Close" formnovalidate>×</button></div>
+    <dl class="detail-list" id="enquiryDetails"></dl>
+    <div class="contact-actions" id="enquiryContactActions"></div>
+    <label for="enquiryStatus">Status</label>
+    <select id="enquiryStatus"><option value="new">New</option><option value="contacted">Contacted</option><option value="booked">Booked</option><option value="closed">Closed</option></select>
+    <label for="enquiryNotes">Your notes <small>(only visible to admins)</small></label>
+    <textarea id="enquiryNotes" rows="3" maxlength="2000" placeholder="e.g. Called on 21 Oct, sending a quote for 2 nights in Munnar"></textarea>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-danger-outline" id="deleteEnquiry">Delete</button>
+      <span class="spacer"></span>
+      <button value="cancel" class="btn btn-ghost" formnovalidate>Cancel</button>
+      <button type="submit" value="save" class="btn btn-navy" id="saveEnquiry">Save changes</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Place form -->
+<dialog id="placeDialog" class="modal modal-wide" aria-labelledby="placeDialogTitle">
+  <form method="dialog" class="modal-body" id="placeForm">
+    <div class="modal-head"><h2 id="placeDialogTitle">Add tourist place</h2><button value="cancel" class="close-btn" aria-label="Close" formnovalidate>×</button></div>
+    <div class="form-grid">
+      <div class="span-2"><label for="placeName">Place name *</label><input id="placeName" name="name" required minlength="2" maxlength="120" placeholder="e.g. Rameswaram"></div>
+      <div><label for="placeState">State *</label><select id="placeState" name="state" required><option value="">Select state</option><option>Tamil Nadu</option><option>Kerala</option><option>Karnataka</option></select></div>
+      <div><label for="placeLocation">Town / district</label><input id="placeLocation" name="location" maxlength="120" placeholder="e.g. Ramanathapuram"></div>
+      <div><label for="placeCategory">Category</label><input id="placeCategory" name="category" maxlength="60" list="categoryOptions" placeholder="e.g. Temple"></div>
+      <div><label for="placeBestTime">Best time to visit</label><input id="placeBestTime" name="best_time" maxlength="60" placeholder="e.g. Oct – Mar"></div>
+      <div class="span-2"><label for="placeDescription">Description * <small class="counter" id="descCounter"></small></label><textarea id="placeDescription" name="description" rows="4" required minlength="10" maxlength="800" placeholder="What makes this place special? What can travellers see and do?"></textarea></div>
+      <div class="span-2 photo-field">
+        <span class="label">Photo</span>
+        <div class="photo-picker">
+          <div class="photo-preview" id="photoPreview"><span>No photo yet</span></div>
+          <div class="photo-inputs">
+            <label class="btn btn-ghost file-btn" for="placePhotoFile">Upload a photo</label>
+            <input type="file" id="placePhotoFile" accept="image/jpeg,image/png,image/webp" class="visually-hidden">
+            <small>JPG, PNG or WebP. Large photos are resized automatically.</small>
+            <label for="placeImageUrl" class="sub-label">…or paste an image link</label>
+            <input id="placeImageUrl" name="image_url" type="url" maxlength="1000" placeholder="https://…" pattern="https://.*">
+            <button type="button" class="link-button" id="removePhoto" hidden>Remove photo</button>
+          </div>
+        </div>
+      </div>
+      <div><label for="placeCredit">Photo credit</label><input id="placeCredit" name="image_credit" maxlength="200" placeholder="e.g. Photo: Sudhakar"></div>
+      <div><label for="placeCreditUrl">Credit link</label><input id="placeCreditUrl" name="image_credit_url" type="url" maxlength="1000" placeholder="https://…" pattern="https://.*"></div>
+      <div><label for="placeOrder">Display order <small>(lower shows first)</small></label><input id="placeOrder" name="sort_order" type="number" step="1" value="100"></div>
+      <div class="check-field"><label class="checkbox"><input type="checkbox" id="placePublished" name="is_published" checked> Show on website</label></div>
+    </div>
+    <p class="form-error" id="placeError" role="alert" hidden></p>
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button value="cancel" class="btn btn-ghost" formnovalidate>Cancel</button>
+      <button type="submit" value="save" class="btn btn-navy" id="savePlace">Save place</button>
+    </div>
+  </form>
+</dialog>
+<datalist id="categoryOptions"><option>Temple</option><option>Heritage</option><option>Hill Station</option><option>Beach</option><option>Backwaters</option><option>Wildlife</option><option>Waterfall</option><option>Nature</option><option>Royal Heritage</option><option>Beach &amp; Spiritual</option></datalist>
+
+<!-- Review form -->
+<dialog id="reviewDialog" class="modal" aria-labelledby="reviewDialogTitle">
+  <form method="dialog" class="modal-body" id="reviewForm">
+    <div class="modal-head"><h2 id="reviewDialogTitle">Add review</h2><button value="cancel" class="close-btn" aria-label="Close" formnovalidate>×</button></div>
+    <div class="form-grid">
+      <div><label for="reviewName">Customer name *</label><input id="reviewName" name="customer_name" required minlength="2" maxlength="80" placeholder="e.g. Priya R."></div>
+      <div><label for="reviewLocation">From</label><input id="reviewLocation" name="customer_location" maxlength="80" placeholder="e.g. Chennai"></div>
+      <fieldset class="span-2 rating-field"><legend>Rating *</legend>
+        <div class="star-input" id="starInput">
+          <input type="radio" name="rating" id="rating5" value="5" checked><label for="rating5" title="5 stars">★</label>
+          <input type="radio" name="rating" id="rating4" value="4"><label for="rating4" title="4 stars">★</label>
+          <input type="radio" name="rating" id="rating3" value="3"><label for="rating3" title="3 stars">★</label>
+          <input type="radio" name="rating" id="rating2" value="2"><label for="rating2" title="2 stars">★</label>
+          <input type="radio" name="rating" id="rating1" value="1"><label for="rating1" title="1 star">★</label>
+        </div>
+      </fieldset>
+      <div class="span-2"><label for="reviewTrip">Trip taken</label><input id="reviewTrip" name="trip_name" maxlength="120" list="tripOptions" placeholder="e.g. Kerala Honeymoon Retreat"></div>
+      <div class="span-2"><label for="reviewText">Review *</label><textarea id="reviewText" name="review_text" rows="5" required minlength="10" maxlength="1200" placeholder="What the customer said about their trip"></textarea></div>
+      <div class="span-2 check-field"><label class="checkbox"><input type="checkbox" id="reviewPublished" name="is_published" checked> Show on website</label></div>
+    </div>
+    <p class="form-error" id="reviewError" role="alert" hidden></p>
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button value="cancel" class="btn btn-ghost" formnovalidate>Cancel</button>
+      <button type="submit" value="save" class="btn btn-navy" id="saveReview">Save review</button>
+    </div>
+  </form>
+</dialog>
+<datalist id="tripOptions"><option>Ooty Hill Station Escape</option><option>Kerala Honeymoon Retreat</option><option>Tamil Nadu Temple Trail</option><option>Coorg &amp; Mysuru Explorer</option></datalist>
+
+<!-- Confirm -->
+<dialog id="confirmDialog" class="modal modal-small" aria-labelledby="confirmTitle">
+  <form method="dialog" class="modal-body">
+    <h2 id="confirmTitle">Are you sure?</h2>
+    <p id="confirmMessage"></p>
+    <div class="modal-actions"><span class="spacer"></span><button value="cancel" class="btn btn-ghost">Cancel</button><button value="confirm" class="btn btn-danger">Delete</button></div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/vendor/supabase-js-2.117.2.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>

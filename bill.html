@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
-<title>Bill | TUNIJUL Tours and Travels</title>
+<title>Bill | Unique Tours and Travels</title>
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,21 +23,18 @@
 <main class="bill" id="bill" hidden>
   <header class="bill-head">
     <div class="bill-brand">
-      <img src="assets/logo.png" alt="TUNIJUL Tours and Travels logo" class="bill-logo" width="417" height="240">
+      <img src="assets/logo.png" alt="Unique Tours and Travels logo" class="bill-logo" width="417" height="240">
       <div class="bill-business">
         <strong id="bBusiness"></strong>
         <span id="bOwner"></span>
-        <span id="bContacts"></span>
         <span id="bAddress"></span>
+        <span id="bContacts"></span>
+        <span id="bGstin" class="bill-gstin"></span>
       </div>
     </div>
     <div class="bill-title">
-      <h1>BILL</h1>
-      <dl>
-        <dt>Bill no.</dt><dd id="bNo"></dd>
-        <dt>Bill date</dt><dd id="bDate"></dd>
-        <dt>Booked on</dt><dd id="bBooked"></dd>
-      </dl>
+      <h1 id="bTitle">BILL</h1>
+      <dl id="bMeta"></dl>
     </div>
   </header>
 
@@ -48,25 +45,41 @@
 
   <table class="bill-table" id="bItems"></table>
 
+  <div class="bill-totals">
+    <p class="bill-words" id="bWords"></p>
+    <section class="bill-summary" id="bSummary"></section>
+  </div>
+
   <section class="bill-payments" id="bPaymentsSection">
     <h2>Payments received</h2>
     <table class="bill-table compact" id="bPayments"></table>
   </section>
 
-  <section class="bill-summary" id="bSummary"></section>
-
-  <section class="bill-pay" id="bPay" hidden>
-    <img id="bQr" alt="" width="150" height="150">
-    <div>
-      <strong id="bPayTitle"></strong>
-      <span>Scan with any UPI app (Google Pay, PhonePe, Paytm…)</span>
-      <span>UPI ID: <strong id="bUpiId"></strong></span>
-    </div>
-  </section>
+  <div class="bill-pay-row">
+    <section class="bill-bank" id="bBank" hidden>
+      <h2>Company bank details</h2>
+      <dl id="bBankDetails"></dl>
+    </section>
+    <section class="bill-pay" id="bPay" hidden>
+      <img id="bQr" alt="" width="130" height="130">
+      <div>
+        <strong id="bPayTitle"></strong>
+        <span>Scan with any UPI app and enter the amount.</span>
+        <span id="bUpiIdLine">UPI ID: <strong id="bUpiId"></strong></span>
+      </div>
+    </section>
+  </div>
 
   <footer class="bill-foot">
-    <p>Thank you for travelling with us!</p>
-    <p class="small">This is a computer-generated bill.</p>
+    <div class="bill-sign">
+      <span>For <strong id="bSignName"></strong></span>
+      <span class="sign-space" aria-hidden="true"></span>
+      <span>Authorised signatory</span>
+    </div>
+    <div class="bill-thanks">
+      <p>Thank you for travelling with us!</p>
+      <p class="small">E. &amp; O.E. This is a computer-generated bill.</p>
+    </div>
   </footer>
 </main>
 

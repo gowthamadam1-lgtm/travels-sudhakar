@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
-<title>Admin Portal | TUNIJUL Tours and Travels</title>
+<title>Admin Portal | Unique Tours and Travels</title>
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,7 +16,7 @@
 <!-- Login -->
 <div class="login-view" id="loginView" hidden>
   <form class="login-card" id="loginForm">
-    <a href="index.html"><img src="assets/logo.png" alt="TUNIJUL Tours and Travels" class="login-logo" width="417" height="240"></a>
+    <a href="index.html"><img src="assets/logo.png" alt="Unique Tours and Travels" class="login-logo" width="417" height="240"></a>
     <h1>Admin Login</h1>
     <p class="login-intro">Sign in to manage trip enquiries, tourist places and customer reviews.</p>
     <label for="loginEmail">Email</label>
@@ -38,7 +38,7 @@
 <!-- Admin app -->
 <div class="admin-app" id="appView" hidden>
   <aside class="sidebar">
-    <a href="index.html" class="sidebar-logo" target="_blank" rel="noopener"><img src="assets/logo.png" alt="TUNIJUL Tours and Travels" width="417" height="240"></a>
+    <a href="index.html" class="sidebar-logo" target="_blank" rel="noopener"><img src="assets/logo.png" alt="Unique Tours and Travels" width="417" height="240"></a>
     <nav class="side-nav" aria-label="Admin sections">
       <button type="button" class="nav-item active" data-panel="overview"><span aria-hidden="true">📋</span> Overview <span class="nav-badge" id="newBadge" hidden></span></button>
       <button type="button" class="nav-item" data-panel="bookings"><span aria-hidden="true">🧾</span> Bookings &amp; Bills <span class="nav-badge" id="claimBadge" hidden></span></button>
@@ -118,7 +118,7 @@
     <!-- Bookings & bills -->
     <section class="panel" id="panel-bookings" hidden>
       <div class="stats-grid">
-        <div class="stat-card stat-new"><span class="stat-label">Payments to confirm</span><strong id="statClaims">–</strong><small>Sent by customers via UPI</small></div>
+        <div class="stat-card stat-new"><span class="stat-label">Payments to confirm</span><strong id="statClaims">–</strong><small>Sent by customers (UPI / bank)</small></div>
         <div class="stat-card"><span class="stat-label">Active bookings</span><strong id="statActive">–</strong><small id="statActiveSub"></small></div>
         <div class="stat-card"><span class="stat-label">Received this month</span><strong id="statReceived">–</strong><small id="statReceivedSub"></small></div>
         <div class="stat-card"><span class="stat-label">Balance to collect</span><strong id="statBalance">–</strong><small>From active bookings</small></div>
@@ -126,7 +126,7 @@
 
       <div class="card claims-card" id="claimsCard" hidden>
         <div class="card-head">
-          <div><h2>Payments to confirm</h2><p class="card-sub">Customers sent these UPI payments from their payment link. Check that the money reached your bank or UPI app, then confirm. Confirmed payments appear on the bill.</p></div>
+          <div><h2>Payments to confirm</h2><p class="card-sub">Customers sent these UPI payments and bank transfers from their payment link. Check that the money reached your bank account, then confirm. Confirmed payments appear on the bill.</p></div>
         </div>
         <div class="claim-list" id="claimList"></div>
       </div>
@@ -244,6 +244,7 @@
     </div>
   </form>
 </dialog>
+<datalist id="sacOptions"><option value="998555">Tour operator services (tour packages)</option><option value="998552">Booking of tour packages and accommodation</option><option value="996601">Car / bus rental with driver</option><option value="996311">Hotel accommodation</option></datalist>
 <datalist id="tripOptions"><option>Ooty Hill Station Escape</option><option>Kerala Honeymoon Retreat</option><option>Tamil Nadu Temple Trail</option><option>Coorg &amp; Mysuru Explorer</option></datalist>
 
 <!-- Booking form (create / edit) -->
@@ -255,6 +256,7 @@
       <div><label for="bkPhone">Mobile number *</label><input id="bkPhone" type="tel" inputmode="tel" required maxlength="24" placeholder="10-digit mobile" autocomplete="off"></div>
       <div><label for="bkEmail">Email <small>(optional)</small></label><input id="bkEmail" type="email" maxlength="254" autocomplete="off"></div>
       <div><label for="bkTrip">Trip / package *</label><input id="bkTrip" required minlength="2" maxlength="150" list="tripOptions" placeholder="e.g. Munnar &amp; Alleppey, 4 days"></div>
+      <div class="span-2"><label for="bkAddress">Customer address <small>(optional, printed on the bill)</small></label><textarea id="bkAddress" rows="2" maxlength="300" autocomplete="off"></textarea></div>
       <div><label for="bkTravelDate">Travel date</label><input id="bkTravelDate" type="date"></div>
       <div><label for="bkReturnDate">Return date</label><input id="bkReturnDate" type="date"></div>
       <div><label for="bkTravellers">Travellers</label><input id="bkTravellers" maxlength="40" placeholder="e.g. 2 adults, 1 child"></div>
@@ -269,6 +271,17 @@
 
       <div><label for="bkDiscount">Discount (₹)</label><input id="bkDiscount" type="number" min="0" step="any" value="0" inputmode="decimal"></div>
       <div><label for="bkAdvance">Advance to collect (₹)</label><input id="bkAdvance" type="number" min="0" step="any" value="0" inputmode="decimal"></div>
+
+      <fieldset class="span-2 items-field gst-field">
+        <legend>GST</legend>
+        <div class="form-grid">
+          <div><label for="bkGstRate">GST rate</label><select id="bkGstRate"><option value="0">No GST</option><option value="5">5%</option><option value="12">12%</option><option value="18">18%</option></select></div>
+          <div data-gst><label for="bkGstMode">Item rates</label><select id="bkGstMode"><option value="inclusive">Include GST</option><option value="exclusive">Are before GST (add GST on top)</option></select></div>
+          <div data-gst><label for="bkPlace">Customer's state <small>(place of supply)</small></label><select id="bkPlace"></select></div>
+          <div data-gst><label for="bkGstin">Customer GSTIN <small>(business customers)</small></label><input id="bkGstin" maxlength="15" autocomplete="off" spellcheck="false" placeholder="e.g. 33ABCDE1234F1Z5"></div>
+          <div data-gst><label for="bkSac">SAC code <small>(service code)</small></label><input id="bkSac" maxlength="8" inputmode="numeric" list="sacOptions" autocomplete="off"></div>
+        </div>
+      </fieldset>
       <dl class="span-2 totals" id="bkTotals"></dl>
       <div class="span-2"><label for="bkNotes">Notes <small>(only visible to admins)</small></label><textarea id="bkNotes" rows="2" maxlength="2000" placeholder="Pickup point, hotel preferences, driver details…"></textarea></div>
     </div>
@@ -290,7 +303,7 @@
 
     <section class="bv-section" aria-labelledby="bvLinkTitle">
       <h3 id="bvLinkTitle">Customer payment link</h3>
-      <p class="card-sub">Send this to the customer. They can see the amount due, pay by UPI and send you the transaction ID.</p>
+      <p class="card-sub">Send this to the customer. They can see the amount due, pay by UPI or bank transfer and send you the transaction ID.</p>
       <div class="link-row"><input id="bvLink" readonly aria-label="Payment link"><button type="button" class="btn btn-ghost btn-small" id="bvCopy">Copy</button></div>
       <div class="contact-actions" id="bvShare"></div>
     </section>

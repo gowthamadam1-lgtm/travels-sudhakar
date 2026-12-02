@@ -2,7 +2,8 @@
 (function () {
   "use strict";
 
-  const { config, db, STATES, el, showToast, formatDate, stars, debounce, todayString, formatMoney, normalisePhone, businessPhones } = window.App;
+  const { config, db, STATES, el, showToast, formatDate, stars, debounce, todayString, formatMoney, normalisePhone, businessPhones, GST_STATES, stateLabel, taxLabel, gstLines } =
+    window.App;
 
   const BUCKET = "place-images";
   const PUBLIC_PREFIX = `${config.supabaseUrl}/storage/v1/object/public/${BUCKET}/`;
@@ -928,6 +929,12 @@
   const PAYMENT_METHODS = { upi: "UPI", cash: "Cash", bank_transfer: "Bank transfer", card: "Card", other: "Other" };
   const BOOKING_LIMIT = 2000;
   const round2 = (n) => Math.round(Number(n) * 100) / 100;
+  const CLAIM_METHODS = { upi: "UPI", bank_transfer: "Bank transfer" };
+  const claimRef = (claim) => `${CLAIM_METHODS[claim.method] || "UPI"} ref ${claim.upi_reference}`;
+  const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+  // The business's own GST state (first two digits of its GSTIN): CGST + SGST there, IGST elsewhere.
+  const HOME_STATE = /^\d{2}/.test(config.business.gstin || "") ? config.business.gstin.slice(0, 2) : "33";
+  const GST_DEFAULTS = { rate: 0, pricesIncludeGst: true, sac: "", ...(config.business.gstDefaults || {}) };
 
   let bookingsRequest = 0;
   let editingBooking = null; // booking open in the form; null for a new one
@@ -1057,7 +1064,7 @@
 
   function claimItem(claim, showBooking) {
     const booking = bookingById(claim.booking_id);
-    const details = [`UPI ref ${claim.upi_reference}`, claim.payer_name ? `paid by ${claim.payer_name}` : null, formatDate(claim.created_at, true)];
+    const details = [claimRef(claim), claim.payer_name ? `paid by ${claim.payer_name}` : null, formatDate(claim.created_at, true)];
     return el(
       "article",
       { class: "claim-item" },
@@ -1171,6 +1178,28 @@
     }));
   }
 
+  /**
+   * GST on `net` (the amount after discount), worked out in whole paise exactly like the
+   * database trigger private.prepare_booking(): CGST + SGST for customers in our own state,
+   * IGST for other states, with the rates either including GST or before GST.
+   */
+  function computeGst(net, rate, inclusive, place) {
+    const paise = Math.round(net * 100);
+    if (!rate) return { taxable: net, cgst: 0, sgst: 0, igst: 0, total: net };
+    if (place === HOME_STATE) {
+      const half = Math.round(inclusive ? (paise * rate) / (200 + 2 * rate) : (paise * rate) / 200);
+      const taxable = inclusive ? paise - 2 * half : paise;
+      return { taxable: taxable / 100, cgst: half / 100, sgst: half / 100, igst: 0, total: (taxable + 2 * half) / 100 };
+    }
+    const igst = Math.round(inclusive ? (paise * rate) / (100 + rate) : (paise * rate) / 100);
+    const taxable = inclusive ? paise - igst : paise;
+    return { taxable: taxable / 100, cgst: 0, sgst: 0, igst: igst / 100, total: (taxable + igst) / 100 };
+  }
+
+  function readGst() {
+    return { gst_rate: Number($("bkGstRate").value) || 0, gst_inclusive: $("bkGstMode").value === "inclusive", place_of_supply: $("bkPlace").value };
+  }
+
   /** Shows each line's amount and the totals; the database works out the same total when saving. */
   function updateBookingTotals() {
     let subtotal = 0;
@@ -1180,24 +1209,51 @@
       row.querySelector(".item-amount").textContent = formatMoney(amount);
     }
     const discount = Number($("bkDiscount").value) || 0;
-    const total = Math.max(round2(subtotal - discount), 0);
+    const { gst_rate: rate, gst_inclusive: inclusive, place_of_supply: place } = readGst();
+    const tax = computeGst(Math.max(round2(subtotal - discount), 0), rate, inclusive, place);
     const advance = Number($("bkAdvance").value) || 0;
+    document.querySelectorAll("#bookingForm [data-gst]").forEach((node) => (node.hidden = !rate));
+
+    const taxRows = !rate
+      ? []
+      : place === HOME_STATE
+        ? [[taxLabel("CGST", rate / 2), tax.cgst], [taxLabel("SGST", rate / 2), tax.sgst]]
+        : [[taxLabel("IGST", rate), tax.igst]];
+    const pair = (term, value, cls) => [el("dt", { class: cls || null }, term), el("dd", { class: cls || null }, value)];
     $("bkTotals").replaceChildren(
-      el("dt", {}, "Subtotal"),
-      el("dd", {}, formatMoney(subtotal)),
-      el("dt", {}, "Discount"),
-      el("dd", {}, "− " + formatMoney(discount)),
-      el("dt", { class: "grand" }, "Total"),
-      el("dd", { class: "grand" }, formatMoney(total)),
-      el("dt", {}, "Advance to collect"),
-      el("dd", {}, formatMoney(advance))
+      ...pair("Subtotal", formatMoney(subtotal)),
+      ...pair("Discount", "− " + formatMoney(discount)),
+      ...(rate ? [...pair("Taxable value", formatMoney(tax.taxable)), ...taxRows.flatMap(([label, amount]) => pair(label, formatMoney(amount)))] : []),
+      ...pair(rate && inclusive ? "Total (incl. GST)" : "Total", formatMoney(tax.total), "grand"),
+      ...pair("Advance to collect", formatMoney(advance))
     );
-    return { total, advance };
+    return { total: tax.total, advance };
   }
 
   $("bkItems").addEventListener("input", updateBookingTotals);
   $("bkDiscount").addEventListener("input", updateBookingTotals);
   $("bkAdvance").addEventListener("input", updateBookingTotals);
+  ["bkGstRate", "bkGstMode", "bkPlace"].forEach((id) => $(id).addEventListener("change", updateBookingTotals));
+  $("bkGstin").addEventListener("input", () => {
+    // A customer's GSTIN starts with their state code, which is also the place of supply.
+    const gstin = $("bkGstin").value.trim().toUpperCase();
+    $("bkGstin").setCustomValidity("");
+    if (GSTIN.test(gstin) && GST_STATES[gstin.slice(0, 2)] && $("bkPlace").value !== gstin.slice(0, 2)) {
+      $("bkPlace").value = gstin.slice(0, 2);
+      updateBookingTotals();
+    }
+  });
+  $("bkSac").addEventListener("input", () => $("bkSac").setCustomValidity(""));
+
+  // Customer's state for GST: our own state and the states we tour first, then the rest A to Z.
+  const firstStates = [...new Set([HOME_STATE, "33", "32", "29", "34"])].filter((code) => GST_STATES[code]);
+  const otherStates = Object.keys(GST_STATES)
+    .filter((code) => !firstStates.includes(code))
+    .sort((a, b) => GST_STATES[a].localeCompare(GST_STATES[b]));
+  $("bkPlace").replaceChildren(
+    el("optgroup", { label: "Tamil Nadu, Kerala, Karnataka, Puducherry" }, firstStates.map((code) => el("option", { value: code }, stateLabel(code)))),
+    el("optgroup", { label: "Other states" }, otherStates.map((code) => el("option", { value: code }, stateLabel(code))))
+  );
   $("bkPhone").addEventListener("input", () => $("bkPhone").setCustomValidity(""));
   $("bkAddItem").addEventListener("click", () => {
     addItemRow({ description: "", quantity: 1, rate: "" }).querySelector(".item-desc").focus();
@@ -1209,6 +1265,8 @@
     bookingEnquiry = booking ? null : enquiry || null;
     $("bookingForm").reset();
     $("bkPhone").setCustomValidity("");
+    $("bkGstin").setCustomValidity("");
+    $("bkSac").setCustomValidity("");
     setFormError("bookingError", "");
     $("bkItems").replaceChildren();
     $("bookingDialogTitle").textContent = booking ? `Edit booking ${booking.booking_no}` : enquiry ? `New booking for ${enquiry.name}` : "New booking";
@@ -1225,7 +1283,20 @@
       $("bkDiscount").value = booking.discount;
       $("bkAdvance").value = booking.advance_amount;
       $("bkNotes").value = booking.notes || "";
-    } else if (enquiry) {
+      $("bkAddress").value = booking.customer_address || "";
+      $("bkGstRate").value = String(Number(booking.gst_rate) || 0);
+      $("bkGstMode").value = booking.gst_inclusive === false ? "exclusive" : "inclusive";
+      $("bkPlace").value = booking.place_of_supply || HOME_STATE;
+      $("bkGstin").value = booking.customer_gstin || "";
+      $("bkSac").value = booking.sac_code || "";
+    } else {
+      // New booking: the GST settings from config.js.
+      $("bkGstRate").value = [0, 5, 12, 18].includes(Number(GST_DEFAULTS.rate)) ? String(Number(GST_DEFAULTS.rate)) : "0";
+      $("bkGstMode").value = GST_DEFAULTS.pricesIncludeGst === false ? "exclusive" : "inclusive";
+      $("bkPlace").value = HOME_STATE;
+      $("bkSac").value = GST_DEFAULTS.sac || "";
+    }
+    if (!booking && enquiry) {
       $("bkName").value = enquiry.name;
       $("bkPhone").value = enquiry.phone;
       $("bkTrip").value = enquiry.destination;
@@ -1251,6 +1322,12 @@
 
     const phone = normalisePhone($("bkPhone").value);
     $("bkPhone").setCustomValidity($("bkPhone").value && !phone ? "Please enter a valid 10-digit mobile number." : "");
+    const gst = readGst();
+    const gstin = $("bkGstin").value.replace(/\s/g, "").toUpperCase();
+    const sac = $("bkSac").value.trim();
+    // These fields are only shown (and checked) when the booking has GST.
+    $("bkGstin").setCustomValidity(gst.gst_rate && gstin && !GSTIN.test(gstin) ? "Please enter the customer's 15-character GSTIN, or leave it empty." : "");
+    $("bkSac").setCustomValidity(gst.gst_rate && sac && !/^\d{4,8}$/.test(sac) ? "The SAC code has 4 to 8 digits, e.g. 998555." : "");
     if (!$("bookingForm").reportValidity()) return;
 
     const items = readItems();
@@ -1281,6 +1358,10 @@
       advance_amount: advance,
       status: $("bkStatus").value,
       notes: $("bkNotes").value.trim() || null,
+      customer_address: $("bkAddress").value.trim() || null,
+      ...gst,
+      customer_gstin: GSTIN.test(gstin) ? gstin : null,
+      sac_code: /^\d{4,8}$/.test(sac) ? sac : null,
     };
     if (!booking && enquiry) record.enquiry_id = enquiry.id;
 
@@ -1339,11 +1420,11 @@
       "",
       `Booking: ${booking.booking_no}`,
       `Trip: ${booking.trip_name}${booking.travel_date ? " (" + formatDate(booking.travel_date) + ")" : ""}`,
-      `Total: ${formatMoney(booking.total_amount)}`,
+      `Total: ${formatMoney(booking.total_amount)}${Number(booking.gst_rate) > 0 ? " (incl. GST)" : ""}`,
     ];
     if (advanceDue > 0) lines.push(`Advance to pay now: ${formatMoney(advanceDue)}`);
     if (paid > 0) lines.push(`Paid so far: ${formatMoney(paid)}`);
-    if (balance > 0) lines.push(`Balance: ${formatMoney(balance)}`, "", "You can see your booking and pay by UPI here:", paymentLink(booking));
+    if (balance > 0) lines.push(`Balance: ${formatMoney(balance)}`, "", "You can see your booking and pay by UPI or bank transfer here:", paymentLink(booking));
     lines.push("", `– ${config.business.owner}${phone ? ", " + phone : ""}`);
     return lines.join("\n");
   }
@@ -1372,6 +1453,14 @@
     if (!$("bookingView").open) openDialog($("bookingView"));
   }
 
+  /** "5%, included in the rates: CGST @ 2.5% ₹547.62 + SGST @ 2.5% ₹547.62 (33 - Tamil Nadu)" */
+  function gstSummary(booking) {
+    const lines = gstLines(booking);
+    if (!lines.length) return null;
+    const taxes = lines.map(([label, amount]) => `${label} ${formatMoney(amount)}`).join(" + ");
+    return `${Number(booking.gst_rate)}%, ${booking.gst_inclusive === false ? "added to the rates" : "included in the rates"}: ${taxes} (${stateLabel(booking.place_of_supply)})`;
+  }
+
   function renderBookingView() {
     const booking = bookingById(viewedBookingId);
     if (!booking) {
@@ -1390,9 +1479,12 @@
       ["Customer", booking.customer_name],
       ["Mobile", el("a", { href: "tel:+91" + booking.customer_phone }, booking.customer_phone)],
       ["Email", booking.customer_email],
+      ["Address", booking.customer_address],
+      ["GSTIN", booking.customer_gstin],
       ["Trip", booking.trip_name],
       ["Travel dates", dates],
       ["Travellers", booking.travellers],
+      ["GST", gstSummary(booking)],
       ["Notes", booking.notes],
     ].filter(([, value]) => value);
     $("bvSummary").replaceChildren(el("dl", { class: "detail-list" }, summary.flatMap(([term, value]) => [el("dt", {}, term), el("dd", {}, value)])));
@@ -1574,7 +1666,7 @@
   async function acceptClaim(claim) {
     const ok = await confirmDelete(
       "Confirm this payment?",
-      `Only confirm once ${formatMoney(claim.amount)} (UPI ref ${claim.upi_reference}) has reached your bank or UPI app. It will be added to the booking and its bill.`,
+      `Only confirm once ${formatMoney(claim.amount)} (${claimRef(claim)}) has reached your bank account. It will be added to the booking and its bill.`,
       "Confirm received",
       false
     );
@@ -1592,7 +1684,7 @@
   async function rejectClaim(claim) {
     const ok = await confirmDelete(
       "Mark as not received?",
-      `Do this if ${formatMoney(claim.amount)} (UPI ref ${claim.upi_reference}) never reached your account. It will not be added to the bill.`,
+      `Do this if ${formatMoney(claim.amount)} (${claimRef(claim)}) never reached your account. It will not be added to the bill.`,
       "Not received"
     );
     if (!ok) return;
@@ -1638,7 +1730,10 @@
       .on("postgres_changes", { event: "*", schema: "public", table: "payments" }, refreshBookings)
       .on("postgres_changes", { event: "*", schema: "public", table: "payment_claims" }, (payload) => {
         if (payload.eventType === "INSERT") {
-          showToast(`A customer sent a UPI payment of ${formatMoney(payload.new.amount)}. Check it in Bookings & Bills.`, "success");
+          showToast(
+            `A customer sent ${payload.new.method === "bank_transfer" ? "a bank transfer" : "a UPI payment"} of ${formatMoney(payload.new.amount)}. Check it in Bookings & Bills.`,
+            "success"
+          );
         }
         refreshBookings();
       })

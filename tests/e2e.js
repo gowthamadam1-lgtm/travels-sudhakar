@@ -15,7 +15,8 @@ const SITE = "https://tunijul.test";
 const SUPA = "https://idfbactcktsrlxjfwoxw.supabase.co";
 const ADMIN = { id: "c4ee0014-a262-410c-ac8c-c8c40f28e904", email: "admin@example.com", password: "correct-horse" };
 const OTHER = { id: "22222222-2222-2222-2222-222222222222", email: "someone@example.com", password: "other-pass" };
-const UPI = { id: "vijayk@okaxis", name: "Vijay K" };
+// From js/config.js: the UPI ID customers can type, and the merchant UPI ID inside the business QR.
+const UPI = { id: "skvijay1989-5@okhdfcbank", merchant: "vyapar.168340169791@hdfcbank" };
 fs.mkdirSync(OUT, { recursive: true });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -74,7 +75,20 @@ function prepareBooking(row) {
     }
     subtotal = round2(subtotal + round2(item.quantity * item.rate));
   }
-  row.total_amount = Math.max(round2(subtotal - Number(row.discount || 0)), 0);
+  if (![0, 5, 12, 18].includes(Number(row.gst_rate))) throw new PgError(400, "23514", 'new row for relation "bookings" violates check constraint "bookings_gst_rate_check"');
+  if (row.customer_gstin !== null && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(row.customer_gstin)) throw new PgError(400, "23514", 'new row for relation "bookings" violates check constraint "bookings_customer_gstin_check"');
+  // GST in whole paise, as in the trigger: CGST + SGST in Tamil Nadu (33), IGST elsewhere.
+  const net = Math.round(Math.max(round2(subtotal - Number(row.discount || 0)), 0) * 100);
+  const rate = Number(row.gst_rate);
+  let taxable = net, cgst = 0, sgst = 0, igst = 0;
+  if (rate && row.place_of_supply === "33") {
+    cgst = sgst = Math.round(row.gst_inclusive ? (net * rate) / (200 + 2 * rate) : (net * rate) / 200);
+    if (row.gst_inclusive) taxable = net - 2 * cgst;
+  } else if (rate) {
+    igst = Math.round(row.gst_inclusive ? (net * rate) / (100 + rate) : (net * rate) / 100);
+    if (row.gst_inclusive) taxable = net - igst;
+  }
+  Object.assign(row, { taxable_amount: taxable / 100, cgst_amount: cgst / 100, sgst_amount: sgst / 100, igst_amount: igst / 100, total_amount: (taxable + cgst + sgst + igst) / 100 });
   if (Number(row.advance_amount) > row.total_amount) throw new PgError(400, "23514", 'new row for relation "bookings" violates check constraint "bookings_advance_check"');
   return row;
 }
@@ -104,6 +118,12 @@ function newRow(table, item) {
         discount: 0,
         advance_amount: 0,
         status: "pending",
+        customer_address: null,
+        customer_gstin: null,
+        place_of_supply: "33",
+        gst_rate: 0,
+        gst_inclusive: true,
+        sac_code: null,
         ...item,
       });
     case "payments":
@@ -292,16 +312,31 @@ async function handleRpc(route, req, url) {
         },
       ]);
     }
-    if (fn === "submit_payment_claim") {
+    if (fn === "get_payment_page") {
+      const b = live(args.p_token);
+      if (!b) return json(route, 200, null);
+      const pick = (keys) => Object.fromEntries(keys.map((k) => [k, b[k]]));
+      return json(route, 200, {
+        ...pick(["booking_no", "trip_name", "travel_date", "return_date", "travellers", "items", "discount", "gst_rate", "gst_inclusive", "taxable_amount", "cgst_amount", "sgst_amount", "igst_amount", "total_amount", "advance_amount", "status"]),
+        customer_first_name: b.customer_name.trim().split(" ")[0],
+        amount_paid: paidOn(b),
+        amount_awaiting_confirmation: round2(db.payment_claims.filter((c) => c.booking_id === b.id && c.status === "pending").reduce((s, c) => s + c.amount, 0)),
+      });
+    }
+    if (fn === "submit_payment_claim" || fn === "report_payment") {
       const b = live(args.p_token);
       if (!b) throw new PgError(400, "P0002", "This payment link is not valid. Please contact us.");
-      const ref = String(args.p_upi_reference || "").replace(/\s/g, "").toUpperCase();
-      if (!/^[A-Z0-9]{6,40}$/.test(ref)) throw new PgError(400, "22023", "Please enter the UPI transaction ID (UTR) shown in your payment app.");
+      const method = fn === "submit_payment_claim" ? "upi" : args.p_method;
+      if (!["upi", "bank_transfer"].includes(method)) throw new PgError(400, "22023", "Please choose how you paid.");
+      const ref = String((fn === "submit_payment_claim" ? args.p_upi_reference : args.p_reference) || "").replace(/\s/g, "").toUpperCase();
+      if (!/^[A-Z0-9]{6,40}$/.test(ref)) {
+        throw new PgError(400, "22023", method === "upi" ? "Please enter the UPI transaction ID (UTR) shown in your payment app." : "Please enter the reference number (UTR) of your bank transfer.");
+      }
       const amount = round2(args.p_amount);
       if (!(amount > 0) || amount > round2(b.total_amount - paidOn(b))) throw new PgError(400, "22023", "Please enter the amount you paid (no more than the balance due).");
       if (db.payment_claims.filter((c) => c.booking_id === b.id && c.status === "pending").length >= 5) throw new PgError(400, "P0001", "We are still checking your earlier payments. Please contact us.");
       if (db.payment_claims.some((c) => c.booking_id === b.id && c.upi_reference === ref)) throw new PgError(409, "23505", "This transaction ID has already been sent to us.");
-      const claim = { id: crypto.randomUUID(), booking_id: b.id, amount, upi_reference: ref, payer_name: (args.p_payer_name || "").trim().slice(0, 100) || null, status: "pending", payment_id: null, created_at: nowIso(), reviewed_at: null };
+      const claim = { id: crypto.randomUUID(), booking_id: b.id, amount, method, upi_reference: ref, payer_name: (args.p_payer_name || "").trim().slice(0, 100) || null, status: "pending", payment_id: null, created_at: nowIso(), reviewed_at: null };
       db.payment_claims.push(claim);
       broadcast("payment_claims", "INSERT", claim);
       return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" }, body: "" });
@@ -311,7 +346,7 @@ async function handleRpc(route, req, url) {
       if (!isAdminUser(user)) throw new PgError(403, "42501", "Only admins can confirm payments.");
       const claim = db.payment_claims.find((c) => c.id === args.p_claim_id && c.status === "pending");
       if (!claim) throw new PgError(400, "P0002", "This payment has already been handled.");
-      const payment = newRow("payments", { booking_id: claim.booking_id, amount: claim.amount, method: "upi", reference: claim.upi_reference, paid_on: claim.created_at.slice(0, 10), note: "Confirmed from the customer's payment page" + (claim.payer_name ? ` (paid by ${claim.payer_name})` : "") });
+      const payment = newRow("payments", { booking_id: claim.booking_id, amount: claim.amount, method: claim.method, reference: claim.upi_reference, paid_on: claim.created_at.slice(0, 10), note: "Confirmed from the customer's payment page" + (claim.payer_name ? ` (paid by ${claim.payer_name})` : "") });
       db.payments.push(payment);
       Object.assign(claim, { status: "accepted", payment_id: payment.id, reviewed_at: nowIso() });
       broadcast("payments", "INSERT", payment);
@@ -416,15 +451,15 @@ async function makeJpeg(browser, width, height) {
   return Buffer.from(dataUrl.split(",")[1], "base64");
 }
 
-async function setup(context, { upi }) {
+async function setup(context, { payments }) {
   await context.route(`${SITE}/**`, (route) => {
     const url = new URL(route.request().url());
     const file = path.join(ROOT, decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname));
     if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return route.fulfill({ status: 404, body: "not found" });
     const type = { ".html": "text/html", ".css": "text/css", ".js": "application/javascript", ".png": "image/png", ".json": "application/json" }[path.extname(file)] || "application/octet-stream";
     let body = fs.readFileSync(file);
-    if (upi && url.pathname === "/js/config.js") {
-      body = body.toString().replace('upiId: "",', `upiId: "${UPI.id}",`).replace('upiName: "",', `upiName: "${UPI.name}",`);
+    if (!payments && url.pathname === "/js/config.js") {
+      body = body.toString().replace(/upiId: "[^"]*"/, 'upiId: ""').replace(/businessQr:\s*"[^"]*"/, 'businessQr: ""').replace(/accountNumber: "[^"]*"/, 'accountNumber: ""');
     }
     return route.fulfill({ status: 200, contentType: type, body });
   });
@@ -488,7 +523,7 @@ async function noStrayText(page, label, selector = "body") {
 
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: SITE });
-  await setup(ctx, { upi: true });
+  await setup(ctx, { payments: true });
 
   // ===== Public site =====
   const pub = trackErrors(await ctx.newPage(), "public");
@@ -512,6 +547,8 @@ async function noStrayText(page, label, selector = "body") {
   check("public: footer lists both numbers", (await pub.locator("#footerContact a").count()) === 2);
   check("public: 'details coming soon' hidden", await pub.isHidden("#contactPending"));
   check("public: no 'Sudhakar' left on the page", !(await pub.locator("body").innerText()).includes("Sudhakar"));
+  check("public: business name is Unique Tours and Travels", (await pub.title()).startsWith("Unique Tours and Travels") && !(await pub.content()).includes("TUNIJUL"));
+  check("public: GST number in the footer", (await text(pub, "#footerGstin")) === "GSTIN: 33AXQPV6074Q1ZB" && (await pub.isVisible("#footerGstin")));
 
   // Filters and search
   await pub.click('#placeFilters [data-state="Kerala"]');
@@ -752,17 +789,32 @@ async function noStrayText(page, label, selector = "body") {
   check("pay: greets the customer", (await text(cust, "#pHello")) === "Hi Priya,");
   check("pay: items and total", (await text(cust, "#pItems")).includes("Innova car, 4 days") && (await text(cust, "#pItems")).includes("6 × ₹2,500") && (await text(cust, "#pItems")).includes("Total₹22,000"));
   check("pay: amounts", (await text(cust, "#pMoney")).includes("Paid₹2,000") && (await text(cust, "#pMoney")).includes("Balance due₹20,000"));
-  let options = await cust.locator(".amount-option").allTextContents();
+  let options = await cust.locator("#amountOptions .amount-option").allTextContents();
   check("pay: advance first, then full balance", JSON.stringify(options) === JSON.stringify(["Advance: ₹3,000", "Full balance: ₹20,000", "Another amount"]), options);
-  check("pay: QR code drawn", await cust.locator("#upiQr").evaluate((img) => img.complete && img.naturalWidth > 100));
+  check("pay: business QR code drawn", await cust.locator("#upiQr").evaluate((img) => img.complete && img.naturalWidth > 300 && img.src.startsWith("data:image/")));
+  check("pay: QR can be saved", (await cust.getAttribute("#saveQr", "href")) === (await cust.getAttribute("#upiQr", "src")));
+  check("pay: amount to pay now", (await text(cust, "#payNowAmount")) === "Amount to pay now: ₹3,000");
   const upiHref = await cust.getAttribute("#upiAppLink", "href");
-  check("pay: UPI link for the advance", upiHref === `upi://pay?pa=${UPI.id}&pn=Vijay%20K&am=3000.00&cu=INR&tn=Booking%20${booking.booking_no}`, upiHref);
-  check("pay: visitor reads it through the public function", log.rpc.find((r) => r.fn === "get_booking_payment").auth === "anon");
+  const upiPattern = new RegExp(`^upi://pay\\?pa=${UPI.merchant.replace(".", "\\.")}&pn=Unique%20Tours%20and%20Travels&mc=5962&tr=${booking.booking_no.replace("-", "")}[A-Z0-9]+&am=3000\\.00&cu=INR&tn=Booking%20${booking.booking_no}$`);
+  check("pay: UPI app link pays the business account, advance filled in", upiPattern.test(upiHref), upiHref);
+  check("pay: app button shows the amount", (await text(cust, "#upiAppLink")) === "Pay ₹3,000 with a UPI app");
+  check("pay: UPI ID to type", (await text(cust, "#upiId")) === UPI.id);
+  const bankText = await text(cust, "#bankDetails");
+  check(
+    "pay: bank transfer details",
+    ["Unique Tours And Travels", "50200096561601", "HDFC0005068", "HDFC Bank, Ponnamaravathy branch", "HDFCINBB"].every((part) => bankText.includes(part)) && (await text(cust, "#bankBookingNo")) === booking.booking_no,
+    bankText
+  );
+  await cust.getByRole("button", { name: "Copy Account number" }).click();
+  check("pay: account number copied", (await cust.evaluate(() => navigator.clipboard.readText())) === "50200096561601");
+  await cust.click("#copyUpi");
+  check("pay: UPI ID copied", (await cust.evaluate(() => navigator.clipboard.readText())) === UPI.id);
+  check("pay: visitor reads it through the public function", log.rpc.find((r) => r.fn === "get_payment_page").auth === "anon");
   await shot(cust, "pay-page", { fullPage: true });
   await noStrayText(cust, "pay page");
   await cust.click('.amount-option:has-text("Another amount")');
   await cust.fill("#otherAmount", "1500");
-  check("pay: another amount updates the QR", (await cust.getAttribute("#upiAppLink", "href")).includes("am=1500.00") && (await cust.inputValue("#claimAmount")) === "1500");
+  check("pay: another amount updates the app link", (await cust.getAttribute("#upiAppLink", "href")).includes("am=1500.00") && (await cust.inputValue("#claimAmount")) === "1500");
   await cust.click('.amount-option:has-text("Advance")');
   await cust.fill("#claimRef", "12");
   await cust.click("#claimSubmit");
@@ -771,8 +823,12 @@ async function noStrayText(page, label, selector = "body") {
   await cust.fill("#claimName", "Priya R");
   await cust.click("#claimSubmit");
   await cust.waitForSelector("#claimThanks:not([hidden])");
-  const claimCall = log.rpc.filter((r) => r.fn === "submit_payment_claim").at(-1);
-  check("pay: payment details sent", claimCall.auth === "anon" && claimCall.args.p_amount === 3000 && claimCall.args.p_upi_reference === "412356789012" && claimCall.args.p_payer_name === "Priya R", claimCall);
+  const claimCall = log.rpc.filter((r) => r.fn === "report_payment").at(-1);
+  check(
+    "pay: payment details sent",
+    claimCall.auth === "anon" && claimCall.args.p_amount === 3000 && claimCall.args.p_method === "upi" && claimCall.args.p_reference === "412356789012" && claimCall.args.p_payer_name === "Priya R",
+    claimCall
+  );
   check("pay: shows it is being checked", (await text(cust, "#pMoney")).includes("Being checked₹3,000"));
   await noStrayText(cust, "pay page after sending details");
   await adm.waitForFunction(() => document.querySelectorAll("#claimList .claim-item").length === 1, null, { timeout: 5000 }).catch(() => {});
@@ -792,28 +848,46 @@ async function noStrayText(page, label, selector = "body") {
   await cust.reload();
   await cust.waitForSelector("#payContent:not([hidden])");
   check("pay: confirmed payment shown", (await text(cust, "#pMoney")).includes("Paid₹5,000") && (await text(cust, "#pMoney")).includes("Balance due₹17,000"));
-  options = await cust.locator(".amount-option").allTextContents();
+  options = await cust.locator("#amountOptions .amount-option").allTextContents();
   check("pay: advance done, full balance offered", JSON.stringify(options) === JSON.stringify(["Full balance: ₹17,000", "Another amount"]), options);
   await cust.click('.amount-option:has-text("Another amount")');
   await cust.fill("#otherAmount", "2000");
-  await cust.fill("#claimRef", "998877665544");
+  await cust.check('input[name="claimMethod"][value="bank_transfer"]');
+  check("pay: bank transfer asks for the bank reference", (await text(cust, "#claimRefLabel")) === "Bank reference number (UTR) *" && (await text(cust, "#claimNote")).includes("bank app or SMS"));
+  await cust.fill("#claimRef", "12");
+  await cust.click("#claimSubmit");
+  check("pay: bad bank reference caught", (await text(cust, "#claimError")).includes("reference number (UTR) of your bank transfer"));
+  await cust.fill("#claimRef", "hdfcn52026120212345");
   await cust.click("#claimSubmit");
   await cust.waitForSelector("#claimThanks:not([hidden])");
+  const bankCall = log.rpc.filter((r) => r.fn === "report_payment").at(-1);
+  check("pay: bank transfer sent", bankCall.args.p_method === "bank_transfer" && bankCall.args.p_reference === "HDFCN52026120212345" && bankCall.args.p_amount === 2000, bankCall);
+  check("pay: thank-you names the bank transfer", (await text(cust, "#claimThanks")).includes("bank transfer ref HDFCN52026120212345"));
+  check("pay: form goes back to UPI", (await cust.isChecked('input[name="claimMethod"][value="upi"]')) && (await text(cust, "#claimRefLabel")) === "UPI transaction ID (UTR) *");
   await adm.waitForFunction(() => document.querySelectorAll("#claimList .claim-item").length === 1, null, { timeout: 5000 }).catch(() => {});
+  check("admin: bank transfer shown as such", (await text(adm, "#claimList .claim-item")).includes("Bank transfer ref HDFCN52026120212345") && (await text(adm, "#toast")).includes("sent a bank transfer of ₹2,000"));
   await adm.locator("#claimList .claim-item").getByRole("button", { name: "Not received" }).click();
   await adm.click('#confirmDialog button[value="confirm"]');
   await adm.waitForFunction(() => document.querySelectorAll("#claimList .claim-item").length === 0, null, { timeout: 5000 }).catch(() => {});
-  check("admin: payment marked not received", db.payment_claims.find((c) => c.upi_reference === "998877665544").status === "rejected" && db.payments.filter((p) => p.booking_id === booking.id).length === 2);
+  check("admin: payment marked not received", db.payment_claims.find((c) => c.upi_reference === "HDFCN52026120212345").status === "rejected" && db.payments.filter((p) => p.booking_id === booking.id).length === 2);
 
   // ===== Bill =====
   const bill = trackErrors(await ctx.newPage(), "bill");
   await bill.goto(`${SITE}/bill.html?id=${booking.id}`);
   await bill.waitForSelector("#bill:not([hidden])");
-  check("bill: number, customer and items", (await text(bill, "#bNo")) === booking.booking_no && (await text(bill, "#bCustomer")).includes("Priya Raman") && (await text(bill, "#bItems")).includes("Hotel, 2 rooms x 3 nights") && (await text(bill, "#bItems")).includes("Total₹22,000"));
+  check("bill: number, customer and items", (await text(bill, "#bMeta")).includes("Bill no." + booking.booking_no) && (await text(bill, "#bCustomer")).includes("Priya Raman") && (await text(bill, "#bItems")).includes("Hotel, 2 rooms x 3 nights") && (await text(bill, "#bItems")).includes("Total₹22,000"));
   const billPayments = await bill.locator("#bPayments tbody tr").allTextContents();
   check("bill: payments listed", billPayments.length === 2 && billPayments.some((r) => r.includes("CashReceipt 12₹2,000")) && billPayments.some((r) => r.includes("UPI412356789012₹3,000")), billPayments);
   check("bill: balance due", (await text(bill, "#bSummary")).includes("Balance due₹17,000"));
-  check("bill: UPI QR for the balance", (await bill.isVisible("#bPay")) && (await bill.locator("#bQr").evaluate((img) => img.naturalWidth > 50)) && (await text(bill, "#bPayTitle")) === "Pay the balance of ₹17,000 by UPI");
+  check(
+    "bill: UPI QR for the balance",
+    (await bill.isVisible("#bPay")) && (await bill.locator("#bQr").evaluate((img) => img.naturalWidth > 50)) && (await text(bill, "#bPayTitle")) === "Pay the balance of ₹17,000 by UPI" && (await text(bill, "#bUpiId")) === UPI.id
+  );
+  check("bill: GST number, plain bill without GST", (await text(bill, "#bGstin")) === "GSTIN: 33AXQPV6074Q1ZB" && (await text(bill, "#bTitle")) === "BILL" && !(await text(bill, "#bItems")).includes("GST"));
+  const billBank = await text(bill, "#bBankDetails");
+  check("bill: company bank details", ["Unique Tours And Travels", "HDFC Bank", "50200096561601", "Ponnamaravathy & HDFC0005068", "HDFCINBB"].every((part) => billBank.includes(part)), billBank);
+  check("bill: amount in words", (await text(bill, "#bWords")) === "Amount in wordsRupees Twenty Two Thousand Only");
+  check("bill: signatory and E&OE", (await text(bill, ".bill-sign")).includes("For Unique Tours and Travels") && (await text(bill, ".bill-foot")).includes("E. & O.E."));
   check("bill: owner and phones", (await text(bill, "#bOwner")) === "Proprietor: Vijay K" && (await text(bill, "#bContacts")) === "+91 97869 66512 / +91 97869 66612");
   check("bill: PDF gets a helpful name", (await bill.title()) === `Bill ${booking.booking_no} - Priya Raman` && (await bill.isEnabled("#printButton")));
   await shot(bill, "bill", { fullPage: true });
@@ -862,6 +936,106 @@ async function noStrayText(page, label, selector = "body") {
   check("admin: View booking opens it", (await text(adm, "#bookingViewTitle")).includes(booking.booking_no));
   await adm.click("#bookingView .close-btn");
 
+  // ===== GST: booking form, tax invoice and the customer's page =====
+  await adm.click("#addBooking");
+  await adm.waitForFunction(() => document.getElementById("bookingDialog").open);
+  check("admin: no GST by default, GST details hidden", (await adm.inputValue("#bkGstRate")) === "0" && (await adm.isHidden("#bkPlace")) && (await adm.inputValue("#bkSac")) === "998555");
+  await adm.fill("#bkName", "Acme Travels Pvt Ltd");
+  await adm.fill("#bkPhone", "9443012345");
+  await adm.fill("#bkTrip", "Kerala backwaters, 3 days");
+  await adm.fill("#bkAddress", "12 MG Road\nKochi 682016");
+  await itemRows.nth(0).locator(".item-desc").fill("Tour package, 2 adults");
+  await itemRows.nth(0).locator(".item-rate").fill("23000");
+  await adm.selectOption("#bkGstRate", "5");
+  check("admin: GST details appear", (await adm.isVisible("#bkPlace")) && (await adm.inputValue("#bkPlace")) === "33" && (await adm.inputValue("#bkGstMode")) === "inclusive");
+  let gstTotals = await text(adm, "#bkTotals");
+  check(
+    "admin: 5% GST included: CGST + SGST",
+    gstTotals.includes("Taxable value₹21,904.76") && gstTotals.includes("CGST @ 2.5%₹547.62") && gstTotals.includes("SGST @ 2.5%₹547.62") && gstTotals.includes("Total (incl. GST)₹23,000"),
+    gstTotals
+  );
+  await adm.selectOption("#bkGstMode", "exclusive");
+  gstTotals = await text(adm, "#bkTotals");
+  check("admin: 5% GST added on top", gstTotals.includes("Taxable value₹23,000") && gstTotals.includes("CGST @ 2.5%₹575") && gstTotals.includes("Total₹24,150"), gstTotals);
+  await adm.fill("#bkGstin", "32aabcu9603r1zx");
+  check("admin: customer GSTIN picks their state: IGST", (await adm.inputValue("#bkPlace")) === "32" && (await text(adm, "#bkTotals")).includes("IGST @ 5%₹1,150"));
+  await adm.fill("#bkSac", "99");
+  await adm.click("#saveBooking");
+  check("admin: bad SAC code refused", (await dialogOpen(adm, "bookingDialog")) && !db.bookings.some((b) => b.customer_name === "Acme Travels Pvt Ltd"));
+  await adm.fill("#bkSac", "998555");
+  await adm.fill("#bkAdvance", "24150");
+  await adm.locator("#bookingDialog").screenshot({ path: path.join(OUT, "admin-booking-form-gst.png") });
+  await adm.click("#saveBooking");
+  await adm.waitForFunction(() => document.getElementById("bookingView").open, null, { timeout: 5000 }).catch(() => {});
+  const gstBooking = db.bookings.find((b) => b.customer_name === "Acme Travels Pvt Ltd");
+  check(
+    "admin: GST booking saved",
+    gstBooking && gstBooking.gst_rate === 5 && gstBooking.gst_inclusive === false && gstBooking.place_of_supply === "32" && gstBooking.customer_gstin === "32AABCU9603R1ZX" && gstBooking.sac_code === "998555" &&
+      gstBooking.customer_address === "12 MG Road\nKochi 682016" && gstBooking.igst_amount === 1150 && gstBooking.total_amount === 24150,
+    gstBooking
+  );
+  check("admin: booking view shows GST", (await text(adm, "#bvSummary")).includes("5%, added to the rates: IGST @ 5% ₹1,150 (32 - Kerala)") && (await text(adm, "#bvMoney")).includes("Total₹24,150"));
+  const gstWa = decodeURIComponent((await adm.locator("#bvShare a").first().getAttribute("href")).split("text=")[1]);
+  check("admin: WhatsApp total says GST is included", gstWa.includes("Total: ₹24,150 (incl. GST)") && gstWa.includes("pay by UPI or bank transfer"), gstWa);
+  await noStrayText(adm, "admin GST booking view", "#bookingView");
+
+  await bill.emulateMedia({ media: "screen" });
+  await bill.goto(`${SITE}/bill.html?id=${gstBooking.id}`);
+  await bill.waitForSelector("#bill:not([hidden])");
+  const invoiceMeta = await text(bill, "#bMeta");
+  check(
+    "bill: tax invoice with place of supply",
+    (await text(bill, "#bTitle")) === "TAX INVOICE" && invoiceMeta.includes("Invoice no." + gstBooking.booking_no) && invoiceMeta.includes("Place of supply32 - Kerala") && invoiceMeta.includes("Reverse chargeNo"),
+    invoiceMeta
+  );
+  const invoiceItems = await text(bill, "#bItems");
+  check(
+    "bill: SAC, taxable value and IGST",
+    invoiceItems.includes("SAC") && invoiceItems.includes("998555") && invoiceItems.includes("Taxable value₹23,000") && invoiceItems.includes("IGST @ 5%₹1,150") && invoiceItems.includes("Total₹24,150"),
+    invoiceItems
+  );
+  check("bill: customer GSTIN and address", (await text(bill, "#bCustomer")).includes("GSTIN: 32AABCU9603R1ZX") && (await text(bill, "#bCustomer")).includes("Kochi 682016"));
+  check("bill: invoice amount in words", (await text(bill, "#bWords")) === "Amount in wordsRupees Twenty Four Thousand One Hundred Fifty Only");
+  check("bill: invoice file name", (await bill.title()) === `Invoice ${gstBooking.booking_no} - Acme Travels Pvt Ltd`);
+  await shot(bill, "bill-tax-invoice", { fullPage: true });
+  await noStrayText(bill, "tax invoice");
+
+  await cust.goto(`${SITE}/pay.html?t=${gstBooking.payment_token}`);
+  await cust.waitForSelector("#payContent:not([hidden])");
+  const payGst = await text(cust, "#pItems");
+  check("pay: GST added on top shown to the customer", payGst.includes("Amount before GST₹23,000") && payGst.includes("IGST @ 5%₹1,150") && payGst.includes("Total₹24,150"), payGst);
+
+  // Edit it: rates including GST, customer in Tamil Nadu.
+  await adm.click("#editBooking");
+  await adm.waitForFunction(() => document.getElementById("bookingDialog").open);
+  check(
+    "admin: edit form keeps the GST settings",
+    (await adm.inputValue("#bkGstRate")) === "5" && (await adm.inputValue("#bkGstMode")) === "exclusive" && (await adm.inputValue("#bkPlace")) === "32" && (await adm.inputValue("#bkGstin")) === "32AABCU9603R1ZX"
+  );
+  await adm.fill("#bkGstin", "");
+  await adm.selectOption("#bkPlace", "33");
+  await adm.selectOption("#bkGstMode", "inclusive");
+  await adm.fill("#bkAdvance", "5000");
+  await adm.click("#saveBooking");
+  await waitDialogClosed(adm, "bookingDialog");
+  check("admin: changed to GST included", gstBooking.total_amount === 23000 && gstBooking.cgst_amount === 547.62 && gstBooking.taxable_amount === 21904.76 && gstBooking.customer_gstin === null, gstBooking);
+  await cust.reload();
+  await cust.waitForSelector("#payContent:not([hidden])");
+  const payIncl = await text(cust, "#pItems");
+  check("pay: GST included shown to the customer", payIncl.includes("Total (incl. GST)₹23,000") && payIncl.includes("Includes CGST @ 2.5%: ₹547.62, SGST @ 2.5%: ₹547.62"), payIncl);
+  await shot(cust, "pay-page-gst", { fullPage: true });
+  await noStrayText(cust, "pay page with GST");
+  await bill.reload();
+  await bill.waitForSelector("#bill:not([hidden])");
+  const invoiceIncl = await text(bill, "#bItems");
+  check(
+    "bill: GST included, CGST + SGST",
+    invoiceIncl.includes("Rate (incl. GST)") && invoiceIncl.includes("Taxable value₹21,904.76") && invoiceIncl.includes("CGST @ 2.5%₹547.62") && invoiceIncl.includes("SGST @ 2.5%₹547.62") && invoiceIncl.includes("Total₹23,000"),
+    invoiceIncl
+  );
+  check("bill: place of supply Tamil Nadu", (await text(bill, "#bMeta")).includes("Place of supply33 - Tamil Nadu"));
+  await adm.click("#bookingView .close-btn");
+
   // ===== Places (regression) =====
   await adm.click('.nav-item[data-panel="places"]');
   check("admin: 18 places", (await adm.locator("#placeList .item-card").count()) === 18);
@@ -900,12 +1074,15 @@ async function noStrayText(page, label, selector = "body") {
 
   // ===== No UPI set up / no admin login =====
   const plain = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  await setup(plain, { upi: false });
+  await setup(plain, { payments: false });
   const p = trackErrors(await plain.newPage(), "plain");
   await p.goto(link);
   await p.waitForSelector("#payContent:not([hidden])");
-  await noStrayText(p, "pay page without UPI");
-  check("pay without UPI: says so and gives the phone numbers", (await p.isVisible("#upiMissing")) && (await text(p, "#upiMissing")).includes("+91 97869 66512") && (await p.isHidden("#upiBox")));
+  await noStrayText(p, "pay page without payment details");
+  check(
+    "pay without payment details: says so and gives the phone numbers",
+    (await p.isVisible("#payMissing")) && (await text(p, "#payMissing")).includes("+91 97869 66512") && (await p.isHidden("#upiBox")) && (await p.isHidden("#bankBox")) && (await p.isHidden("#claimSection"))
+  );
   await p.goto(`${SITE}/pay.html?t=${crypto.randomUUID()}`);
   await p.waitForSelector("#payInvalid:not([hidden])");
   check("pay: unknown link explained with phone numbers", (await p.locator("#invalidContacts a").count()) === 2);
@@ -918,7 +1095,7 @@ async function noStrayText(page, label, selector = "body") {
 
   // ===== Mobile =====
   const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await setup(mobile, { upi: true });
+  await setup(mobile, { payments: true });
   const m = trackErrors(await mobile.newPage(), "mobile");
   await m.goto(SITE + "/index.html");
   await m.waitForSelector(".place-card:not(.skeleton)");

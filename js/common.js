@@ -99,17 +99,99 @@
     return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: fraction, maximumFractionDigits: fraction }).format(amount);
   }
 
-  /** A UPI payment link (also used for QR codes), or null when no UPI ID is set in config.js. */
-  function upiUri(amount, note) {
+  const UPI_ID = /^[\w.-]{2,256}@[A-Za-z0-9]{2,64}$/;
+
+  /** Reads the tag-length-value fields of an EMV ("Bharat QR") payload into { tag: value }. */
+  function emvFields(payload) {
+    const fields = {};
+    for (let i = 0; i + 4 <= payload.length; ) {
+      const length = Number(payload.slice(i + 2, i + 4));
+      if (!Number.isInteger(length)) break;
+      fields[payload.slice(i, i + 2)] = payload.slice(i + 4, i + 4 + length);
+      i += 4 + length;
+    }
+    return fields;
+  }
+
+  /** The UPI payee inside the business QR from config.js, as { vpa, mcc }, or null. */
+  function businessUpi() {
+    const payload = String(config.business.businessQr || "").trim();
+    if (/^upi:\/\/pay\?/i.test(payload)) {
+      const params = new URLSearchParams(payload.slice(payload.indexOf("?") + 1));
+      const vpa = (params.get("pa") || "").toLowerCase();
+      return UPI_ID.test(vpa) ? { vpa, mcc: params.get("mc") || "" } : null;
+    }
+    // EMV QR: the UPI ID is field 01 of one of the merchant account templates (tags 26 to 51).
+    const fields = emvFields(payload);
+    for (let tag = 26; tag <= 51; tag++) {
+      const vpa = (emvFields(fields[String(tag)] || "")["01"] || "").toLowerCase();
+      if (UPI_ID.test(vpa)) return { vpa, mcc: fields["52"] || "" };
+    }
+    return null;
+  }
+
+  /**
+   * A UPI payment link with the amount filled in (the "Pay with a UPI app" button), or null when
+   * no UPI ID is set up. It pays the business QR's merchant UPI ID when there is one, otherwise
+   * the UPI ID from config.js. Merchant payments also carry the merchant code and a reference.
+   */
+  function upiUri(amount, note, reference) {
+    const merchant = businessUpi();
+    const vpa = merchant ? merchant.vpa : config.business.upiId;
+    if (!UPI_ID.test(vpa || "")) return null;
+    const params = ["pa=" + vpa, "pn=" + encodeURIComponent(config.business.upiName || config.business.name)];
+    if (merchant && /^\d{4}$/.test(merchant.mcc)) params.push("mc=" + merchant.mcc);
+    if (merchant && reference) params.push("tr=" + encodeURIComponent(reference));
+    params.push("am=" + Number(amount).toFixed(2), "cu=INR", "tn=" + encodeURIComponent(note));
+    return "upi://pay?" + params.join("&");
+  }
+
+  /** The QR code customers scan: the business QR, else one for the UPI ID (no amount), else null. */
+  function upiQrText() {
+    if (businessUpi()) return String(config.business.businessQr).trim();
     const { upiId, upiName, name } = config.business;
-    if (!/^[\w.-]{2,256}@[A-Za-z0-9]{2,64}$/.test(upiId || "")) return null;
-    return (
-      "upi://pay?pa=" + upiId +
-      "&pn=" + encodeURIComponent(upiName || name) +
-      "&am=" + Number(amount).toFixed(2) +
-      "&cu=INR" +
-      "&tn=" + encodeURIComponent(note)
-    );
+    return UPI_ID.test(upiId || "") ? `upi://pay?pa=${upiId}&pn=${encodeURIComponent(upiName || name)}&cu=INR` : null;
+  }
+
+  /** A QR code as a data: URL. Needs js/vendor/qrcode-generator on the page. */
+  function qrDataUrl(text, cellSize, margin) {
+    const qr = window.qrcode(0, "M");
+    qr.addData(text);
+    qr.make();
+    return qr.createDataURL(cellSize, margin);
+  }
+
+  /** The bank account from config.js, or null when it isn't filled in. */
+  function bankDetails() {
+    const bank = config.business.bank || {};
+    return bank.accountNumber && bank.ifsc ? bank : null;
+  }
+
+  // GST state codes, used for the "place of supply" on bills.
+  const GST_STATES = {
+    "01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand",
+    "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh", "10": "Bihar", "11": "Sikkim",
+    "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur", "15": "Mizoram", "16": "Tripura", "17": "Meghalaya",
+    "18": "Assam", "19": "West Bengal", "20": "Jharkhand", "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh",
+    "24": "Gujarat", "26": "Dadra and Nagar Haveli and Daman and Diu", "27": "Maharashtra", "29": "Karnataka", "30": "Goa",
+    "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu", "34": "Puducherry", "35": "Andaman and Nicobar Islands",
+    "36": "Telangana", "37": "Andhra Pradesh", "38": "Ladakh", "97": "Other Territory",
+  };
+  /** "33" -> "33 - Tamil Nadu" */
+  const stateLabel = (code) => (GST_STATES[code] ? `${code} - ${GST_STATES[code]}` : code || "");
+  /** "CGST @ 2.5%", "IGST @ 5%" */
+  const taxLabel = (name, rate) => `${name} @ ${Number(rate)}%`;
+
+  /** A booking's tax lines: CGST and SGST (customer in our state), IGST (other states), or none. */
+  function gstLines(booking) {
+    const rate = Number(booking.gst_rate) || 0;
+    if (!rate) return [];
+    return Number(booking.igst_amount) > 0
+      ? [[taxLabel("IGST", rate), Number(booking.igst_amount)]]
+      : [
+          [taxLabel("CGST", rate / 2), Number(booking.cgst_amount)],
+          [taxLabel("SGST", rate / 2), Number(booking.sgst_amount)],
+        ];
   }
 
   function stars(rating) {
@@ -141,5 +223,13 @@
     normalisePhone,
     formatMoney,
     upiUri,
+    businessUpi,
+    upiQrText,
+    qrDataUrl,
+    bankDetails,
+    GST_STATES,
+    stateLabel,
+    taxLabel,
+    gstLines,
   };
 })();

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<title>Booking Payment | TUNIJUL Tours and Travels</title>
+<title>Booking Payment | Unique Tours and Travels</title>
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,7 +15,7 @@
 </head>
 <body class="pay-page">
 <header class="pay-header">
-  <a href="index.html" aria-label="TUNIJUL Tours and Travels home"><img src="assets/logo.png" alt="TUNIJUL Tours and Travels logo" class="pay-logo" width="417" height="240"></a>
+  <a href="index.html" aria-label="Unique Tours and Travels home"><img src="assets/logo.png" alt="Unique Tours and Travels logo" class="pay-logo" width="417" height="240"></a>
   <span class="pay-badge">🔒 Booking payment</span>
 </header>
 
@@ -55,7 +55,7 @@
     </section>
 
     <section class="pay-card" id="paySection" aria-labelledby="payTitle" hidden>
-      <h2 id="payTitle">Pay by UPI</h2>
+      <h2 id="payTitle">Pay now</h2>
       <fieldset class="amount-choice" id="amountChoice">
         <legend>How much would you like to pay now?</legend>
         <div id="amountOptions"></div>
@@ -64,36 +64,52 @@
           <input id="otherAmount" type="number" min="1" step="any" inputmode="decimal">
         </div>
       </fieldset>
+      <p class="pay-now-amount" id="payNowAmount" aria-live="polite"></p>
 
-      <div class="upi-box" id="upiBox">
-        <figure class="upi-qr">
-          <img id="upiQr" alt="UPI QR code" width="230" height="230">
-          <figcaption id="upiAmount"></figcaption>
-        </figure>
-        <div class="upi-details">
-          <p class="upi-id">UPI ID: <strong id="upiId"></strong> <button type="button" class="link-button" id="copyUpi">Copy</button></p>
-          <a class="btn btn-orange" id="upiAppLink">Pay with UPI app</a>
-          <ol class="upi-steps">
-            <li>Scan the QR code with Google Pay, PhonePe, Paytm or any UPI app, or tap <strong>Pay with UPI app</strong> on your phone.</li>
-            <li>Check the amount and the name, then pay.</li>
-            <li>Send us the UPI transaction ID below so we can confirm your payment.</li>
-          </ol>
+      <div class="pay-method" id="upiBox" aria-labelledby="upiTitle">
+        <h3 id="upiTitle">📱 Pay by UPI <small>Google Pay, PhonePe, Paytm, BHIM or your bank's app</small></h3>
+        <div class="upi-box">
+          <figure class="upi-qr">
+            <img id="upiQr" alt="" width="250" height="250">
+            <figcaption><a id="saveQr" class="link-button" download="unique-tours-upi-qr.png">⬇ Save QR image</a></figcaption>
+          </figure>
+          <div class="upi-details">
+            <a class="btn btn-orange" id="upiAppLink">Pay with a UPI app</a>
+            <p class="upi-id" id="upiIdRow">UPI ID: <strong id="upiId"></strong> <button type="button" class="link-button" id="copyUpi">Copy</button></p>
+            <ol class="upi-steps">
+              <li>On your phone, tap <strong>Pay with a UPI app</strong>. Or scan the QR code with any UPI app and enter the amount.</li>
+              <li>Check the amount, then pay.</li>
+              <li>Send us the transaction ID (UTR) below, so we can confirm your payment.</li>
+            </ol>
+          </div>
         </div>
       </div>
-      <p class="upi-missing" id="upiMissing" hidden>Online payment isn't set up yet. Please call us to pay: <span id="upiMissingPhones"></span></p>
+
+      <div class="pay-method" id="bankBox" aria-labelledby="bankTitle">
+        <h3 id="bankTitle">🏦 Pay by bank transfer <small>NEFT, IMPS or RTGS</small></h3>
+        <dl class="bank-details" id="bankDetails"></dl>
+        <p class="form-note">Please add your booking number <strong id="bankBookingNo"></strong> to the transfer remarks.</p>
+      </div>
+
+      <p class="upi-missing" id="payMissing" hidden>Online payment isn't set up yet. Please call us to pay: <span id="payMissingPhones"></span></p>
     </section>
 
     <section class="pay-card" id="claimSection" aria-labelledby="claimTitle" hidden>
       <h2 id="claimTitle">Already paid? Tell us</h2>
       <form class="contact-form claim-form" id="claimForm" novalidate>
+        <fieldset class="method-choice" id="claimMethods">
+          <legend>How did you pay? *</legend>
+          <label class="amount-option"><input type="radio" name="claimMethod" value="upi" checked><span>UPI</span></label>
+          <label class="amount-option"><input type="radio" name="claimMethod" value="bank_transfer"><span>Bank transfer</span></label>
+        </fieldset>
         <div class="form-row">
           <div><label for="claimAmount">Amount you paid (₹) *</label><input id="claimAmount" type="number" min="1" step="any" inputmode="decimal" required></div>
-          <div><label for="claimRef">UPI transaction ID (UTR) *</label><input id="claimRef" type="text" maxlength="40" autocomplete="off" placeholder="e.g. 412356789012" required></div>
+          <div><label for="claimRef" id="claimRefLabel">UPI transaction ID (UTR) *</label><input id="claimRef" type="text" maxlength="40" autocomplete="off" placeholder="e.g. 412356789012" required></div>
         </div>
         <label for="claimName">Name of the person who paid</label><input id="claimName" type="text" maxlength="100" autocomplete="name">
         <p class="form-error" id="claimError" role="alert" hidden></p>
         <button type="submit" class="btn btn-orange form-submit" id="claimSubmit">Send payment details</button>
-        <p class="form-note">Find the transaction ID in your UPI app's history. It's usually called “UPI Ref No.”, “UTR” or “Transaction ID”.</p>
+        <p class="form-note" id="claimNote"></p>
       </form>
       <p class="review-thanks" id="claimThanks" role="status" tabindex="-1" hidden></p>
     </section>

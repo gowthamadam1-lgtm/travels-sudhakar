@@ -203,6 +203,8 @@ th.num{text-align:right}
 .claim-amount{font-size:18px;color:var(--navy)}
 .items-field{border:1px solid var(--line);border-radius:10px;padding:12px 14px 14px}
 .items-field legend{padding:0 6px}
+#bkGstin{text-transform:uppercase}
+#bkGstin::placeholder{text-transform:none}
 .items-head,.item-row{display:grid;grid-template-columns:minmax(0,1fr) 76px 116px 104px 34px;gap:8px;align-items:center}
 .items-head{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px}
 .items-head .num{text-align:right}

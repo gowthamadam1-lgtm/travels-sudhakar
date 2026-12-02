@@ -85,6 +85,10 @@
     );
     document.getElementById("contactPending").hidden = items.length > 0;
 
+    const gstin = document.getElementById("footerGstin");
+    gstin.textContent = business.gstin ? "GSTIN: " + business.gstin : "";
+    gstin.hidden = !business.gstin;
+
     const floating = document.getElementById("floatingWhatsApp");
     if (whatsappLink()) {
       floating.href = whatsappLink();
@@ -574,7 +578,7 @@
     const waButton = document.getElementById("successWhatsApp");
     const waHref = whatsappLink(
       [
-        "TUNIJUL TOURS AND TRAVELS - TRAVEL ENQUIRY",
+        business.name.toUpperCase() + " - TRAVEL ENQUIRY",
         "",
         "Name: " + enquiry.name,
         "Mobile: " + enquiry.phone,

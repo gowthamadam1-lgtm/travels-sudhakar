@@ -1,0 +1,60 @@
+/* Customer payment page (pay.html). Builds on style.css. */
+.pay-page{background:#f4f7fa;min-height:100vh}
+.pay-header{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff;padding:10px 4%;box-shadow:0 3px 18px rgba(0,0,0,.07)}
+.pay-logo{height:56px;width:auto}
+.pay-badge{font-size:12px;font-weight:700;color:var(--navy);background:#e7fff7;border-radius:20px;padding:6px 12px}
+.pay-main{width:min(720px,92%);margin:26px auto 60px;display:grid;gap:18px}
+#payContent{display:grid;gap:18px}
+#payContent[hidden]{display:none!important}
+.pay-card{background:#fff;border-radius:14px;box-shadow:var(--shadow);padding:24px}
+.pay-card h1{font-size:24px;color:var(--navy);margin:4px 0 6px}
+.pay-card h2{font-size:18px;color:var(--navy);margin-bottom:12px}
+.pay-card p{font-size:14px;color:#3d4757}
+.pay-status{text-align:center;padding:40px 24px}
+.pay-status .contact-list{justify-content:center;display:inline-grid;text-align:left;margin-top:8px}
+.spinner{width:36px;height:36px;margin:0 auto 12px;border:4px solid #e5e9f0;border-top-color:var(--orange);border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pay-trip{margin-bottom:16px}
+.table-scroll{overflow-x:auto}
+.bill-items{width:100%;border-collapse:collapse;font-size:14px}
+.bill-items th{text-align:left;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;border-bottom:1px solid #e5e9f0;padding:8px 0}
+.bill-items td{padding:10px 0;border-bottom:1px solid #f0f2f6;vertical-align:top}
+.bill-items td small{display:block;font-size:12px;color:var(--muted)}
+.bill-items .num{text-align:right;white-space:nowrap;padding-left:12px}
+.bill-items tfoot td{border-bottom:0;padding:6px 0;color:var(--muted)}
+.bill-items tfoot .grand td{font-size:17px;font-weight:800;color:var(--navy);border-top:2px solid var(--navy);padding-top:10px}
+.pay-money{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:18px}
+.money-box{background:#f8fafc;border:1px solid #e5e9f0;border-radius:10px;padding:10px 14px}
+.money-box span{display:block;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+.money-box strong{font-size:19px;color:var(--navy)}
+.money-box.is-due{border-color:#f5c2bd;background:#fff6f5}.money-box.is-due strong{color:#b42318}
+.money-box.is-done{border-color:#a7f0d7;background:#f2fffa}.money-box.is-done strong{color:#0b7a5b}
+.pay-done{text-align:center}
+.amount-choice{border:0;margin:0 0 18px}
+.amount-choice legend{font-size:13px;font-weight:700;color:var(--navy);margin-bottom:10px}
+#amountOptions{display:grid;gap:8px}
+.amount-option{display:flex;align-items:center;gap:10px;border:1.5px solid #d8dee7;border-radius:10px;padding:12px 14px;font-size:14px;font-weight:600;color:var(--navy);cursor:pointer}
+.amount-option:has(input:checked){border-color:var(--orange);background:#fff8ef}
+.amount-option input{width:18px;height:18px;accent-color:var(--orange)}
+.other-amount{margin-top:10px;max-width:240px}
+.other-amount label{display:block;font-size:11px;font-weight:700;color:var(--navy);margin-bottom:6px}
+.other-amount input{width:100%;padding:12px;border:1px solid #d8dee7;border-radius:8px;font-size:14px}
+.upi-box{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:start}
+.upi-qr{text-align:center;margin:0}
+.upi-qr img{width:230px;height:230px;image-rendering:pixelated;border:1px solid #e5e9f0;border-radius:10px;background:#fff}
+.upi-qr figcaption{font-size:14px;font-weight:700;color:var(--navy);margin-top:8px}
+.upi-details{display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.upi-id{font-size:14px;word-break:break-all}
+.upi-steps{font-size:13px;color:#3d4757;padding-left:18px;display:grid;gap:6px}
+.upi-missing{background:#fff3e0;color:#7a3a00;border-radius:10px;padding:12px 14px}
+.upi-missing a,.pay-help a{color:var(--navy);font-weight:700}
+.claim-form{box-shadow:none;padding:0}
+.pay-help{text-align:center;font-size:13px;color:var(--muted)}
+#upiAppLink[aria-disabled="true"]{opacity:.5;pointer-events:none}
+@media(max-width:600px){
+  .pay-card{padding:18px}
+  .upi-box{grid-template-columns:1fr;justify-items:center}
+  .upi-details{align-items:stretch;width:100%}
+  .upi-details .btn{width:100%}
+  .pay-logo{height:44px}
+}

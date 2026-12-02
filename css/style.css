@@ -140,6 +140,24 @@ a.photo-credit:hover{background:rgba(0,0,0,.8)}
 .review-card figcaption strong{display:block;font-size:13px;color:var(--navy)}
 .review-card figcaption small{display:block;font-size:11px;color:var(--muted)}
 .review-avatar{width:38px;height:38px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;background:var(--navy);color:#fff;font-weight:700}
+.review-cta{text-align:center;margin:-6px 0 28px}
+.review-form-wrap{max-width:640px;margin:0 auto 32px}
+.review-form h3{margin-bottom:12px}
+.review-thanks{max-width:640px;margin:0 auto 26px;text-align:center;background:#e7fff7;color:#0b7a5b;border-radius:10px;padding:14px 18px;font-size:14px;font-weight:600}
+.review-thanks:focus{outline:none}
+.review-more{text-align:center;margin-top:26px}
+.btn-plain{background:transparent;color:var(--navy);border:1px solid #d8dee7}.btn-plain:hover{border-color:var(--navy)}
+.rating-field{border:0;margin:0 0 14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.rating-field legend{font-size:11px;font-weight:700;color:var(--navy);margin-bottom:4px;float:left;width:100%}
+.rating-label{font-size:13px;font-weight:600;color:var(--muted)}
+/* Stars run 1 → 5; the chosen one and every star before it are filled. */
+.contact-form .star-input{display:inline-flex;gap:4px}
+.contact-form .star-input input{position:absolute;opacity:0;width:1px;height:1px;margin:0;padding:0}
+.contact-form .star-input label{display:inline-block;font-size:34px;line-height:1;color:#d6dbe3;cursor:pointer;margin:0;transition:color .1s,transform .1s}
+.contact-form .star-input label:hover{transform:scale(1.12)}
+.contact-form .star-input input:checked+label{color:var(--star)}
+.contact-form .star-input label:has(~input:checked){color:var(--star)}
+.contact-form .star-input input:focus-visible+label{outline:3px solid var(--orange);outline-offset:2px;border-radius:4px}
 
 /* Contact */
 .contact-section{background:#f4f7fa}
@@ -182,6 +200,8 @@ a.photo-credit:hover{background:rgba(0,0,0,.8)}
 .floating-wa:hover{transform:translateY(-2px)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2000;background:var(--navy);color:#fff;padding:12px 18px;border-radius:8px;font-size:12px;box-shadow:var(--shadow);display:none;max-width:90%;text-align:center}
 .toast.show{display:block}
+.toast[popover]{inset:auto;left:50%;bottom:24px;margin:0;border:0;overflow:visible}
+.toast[popover]:not(:popover-open){display:none}
 
 @media(max-width:1150px){.nav-links{gap:13px}.nav-links a{font-size:11px}.nav-links .nav-cta{padding:10px 13px}}
 @media(max-width:1050px){.package-grid,.features-grid,.services-grid,.place-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.review-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.footer-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

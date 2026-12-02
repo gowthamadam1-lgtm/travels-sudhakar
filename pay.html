@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Booking Payment | TUNIJUL Tours and Travels</title>
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/pay.css">
+</head>
+<body class="pay-page">
+<header class="pay-header">
+  <a href="index.html" aria-label="TUNIJUL Tours and Travels home"><img src="assets/logo.png" alt="TUNIJUL Tours and Travels logo" class="pay-logo" width="417" height="240"></a>
+  <span class="pay-badge">🔒 Booking payment</span>
+</header>
+
+<main class="pay-main">
+  <div class="pay-card pay-status" id="payLoading"><div class="spinner" aria-hidden="true"></div><p>Loading your booking…</p></div>
+
+  <div class="pay-card pay-status" id="payInvalid" hidden>
+    <h1>We couldn't open this booking</h1>
+    <p id="payInvalidText">This payment link isn't valid, or the booking has been cancelled.</p>
+    <p>Please contact <span data-config="owner">Vijay K</span>:</p>
+    <ul class="contact-list" id="invalidContacts"></ul>
+  </div>
+
+  <div id="payContent" hidden>
+    <section class="pay-card" aria-labelledby="pHello">
+      <p class="eyebrow">BOOKING <span id="pBookingNo"></span></p>
+      <h1 id="pHello">Hi!</h1>
+      <p class="pay-trip" id="pTrip"></p>
+      <div class="table-scroll"><table class="bill-items" id="pItems"></table></div>
+      <div class="pay-money" id="pMoney"></div>
+    </section>
+
+    <section class="pay-card" id="payNotSet" hidden>
+      <h2>Amount not set yet</h2>
+      <p>We're still preparing the price for this booking. We'll send you an updated link shortly.</p>
+    </section>
+
+    <section class="pay-card pay-done" id="paidSection" hidden>
+      <div class="success-icon" aria-hidden="true">✓</div>
+      <h2>Fully paid. Thank you!</h2>
+      <p>We look forward to your trip. Contact us any time if you have questions.</p>
+    </section>
+
+    <section class="pay-card" id="checkingSection" hidden>
+      <h2>We're checking your payment</h2>
+      <p id="checkingText"></p>
+    </section>
+
+    <section class="pay-card" id="paySection" aria-labelledby="payTitle" hidden>
+      <h2 id="payTitle">Pay by UPI</h2>
+      <fieldset class="amount-choice" id="amountChoice">
+        <legend>How much would you like to pay now?</legend>
+        <div id="amountOptions"></div>
+        <div class="other-amount" id="otherAmountWrap" hidden>
+          <label for="otherAmount">Amount (₹)</label>
+          <input id="otherAmount" type="number" min="1" step="any" inputmode="decimal">
+        </div>
+      </fieldset>
+
+      <div class="upi-box" id="upiBox">
+        <figure class="upi-qr">
+          <img id="upiQr" alt="UPI QR code" width="230" height="230">
+          <figcaption id="upiAmount"></figcaption>
+        </figure>
+        <div class="upi-details">
+          <p class="upi-id">UPI ID: <strong id="upiId"></strong> <button type="button" class="link-button" id="copyUpi">Copy</button></p>
+          <a class="btn btn-orange" id="upiAppLink">Pay with UPI app</a>
+          <ol class="upi-steps">
+            <li>Scan the QR code with Google Pay, PhonePe, Paytm or any UPI app, or tap <strong>Pay with UPI app</strong> on your phone.</li>
+            <li>Check the amount and the name, then pay.</li>
+            <li>Send us the UPI transaction ID below so we can confirm your payment.</li>
+          </ol>
+        </div>
+      </div>
+      <p class="upi-missing" id="upiMissing" hidden>Online payment isn't set up yet. Please call us to pay: <span id="upiMissingPhones"></span></p>
+    </section>
+
+    <section class="pay-card" id="claimSection" aria-labelledby="claimTitle" hidden>
+      <h2 id="claimTitle">Already paid? Tell us</h2>
+      <form class="contact-form claim-form" id="claimForm" novalidate>
+        <div class="form-row">
+          <div><label for="claimAmount">Amount you paid (₹) *</label><input id="claimAmount" type="number" min="1" step="any" inputmode="decimal" required></div>
+          <div><label for="claimRef">UPI transaction ID (UTR) *</label><input id="claimRef" type="text" maxlength="40" autocomplete="off" placeholder="e.g. 412356789012" required></div>
+        </div>
+        <label for="claimName">Name of the person who paid</label><input id="claimName" type="text" maxlength="100" autocomplete="name">
+        <p class="form-error" id="claimError" role="alert" hidden></p>
+        <button type="submit" class="btn btn-orange form-submit" id="claimSubmit">Send payment details</button>
+        <p class="form-note">Find the transaction ID in your UPI app's history. It's usually called “UPI Ref No.”, “UTR” or “Transaction ID”.</p>
+      </form>
+      <p class="review-thanks" id="claimThanks" role="status" tabindex="-1" hidden></p>
+    </section>
+
+    <p class="pay-help">Questions? Call <span data-config="owner">Vijay K</span>: <span id="helpPhones"></span></p>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/vendor/supabase-js-2.117.2.min.js"></script>
+<script src="js/vendor/qrcode-generator-2.0.4.js"></script>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/pay.js"></script>
+</body>
+</html>

@@ -103,7 +103,7 @@
       <div class="feature-card"><div class="feature-icon">🚗</div><h3>Comfortable Travel</h3><p>Travel options designed for comfortable journeys with family and friends.</p></div>
       <div class="feature-card"><div class="feature-icon">🧭</div><h3>Customized Packages</h3><p>Plan your journey around your destinations, budget and schedule.</p></div>
       <div class="feature-card"><div class="feature-icon">💰</div><h3>Budget-Friendly Options</h3><p>Explore travel options that suit different budgets and requirements.</p></div>
-      <div class="feature-card"><div class="feature-icon">🤝</div><h3>Personal Support</h3><p>Get help from Sudhakar and the team with your itinerary and travel questions.</p></div>
+      <div class="feature-card"><div class="feature-icon">🤝</div><h3>Personal Support</h3><p>Get help from <span data-config="owner">Vijay K</span> and the team with your itinerary and travel questions.</p></div>
     </div>
   </div>
 </section>
@@ -127,11 +127,38 @@
 
 <section class="section reviews-section" id="reviews">
   <div class="container">
-    <div class="section-heading"><span class="eyebrow">HAPPY TRAVELLERS</span><h2>What Our Customers Say</h2><p>Real experiences shared by people who travelled with us.</p></div>
+    <div class="section-heading"><span class="eyebrow">HAPPY TRAVELLERS</span><h2>What Our Customers Say</h2><p>Real experiences shared by people who travelled with us. Travelled with us? Tell others how it went.</p></div>
     <div class="review-summary" id="reviewSummary" hidden></div>
+    <div class="review-cta"><button type="button" class="btn btn-orange" id="writeReview" aria-expanded="false" aria-controls="reviewFormWrap">★ Write a review</button></div>
+    <div class="review-form-wrap" id="reviewFormWrap" hidden>
+      <form class="contact-form review-form" id="reviewForm" novalidate>
+        <h3>Share your experience</h3>
+        <fieldset class="rating-field">
+          <legend>Your rating *</legend>
+          <div class="star-input">
+            <input type="radio" name="rating" id="star1" value="1" required><label for="star1" title="1 star: Poor"><span aria-hidden="true">★</span><span class="visually-hidden">1 star, poor</span></label>
+            <input type="radio" name="rating" id="star2" value="2"><label for="star2" title="2 stars: Fair"><span aria-hidden="true">★</span><span class="visually-hidden">2 stars, fair</span></label>
+            <input type="radio" name="rating" id="star3" value="3"><label for="star3" title="3 stars: Good"><span aria-hidden="true">★</span><span class="visually-hidden">3 stars, good</span></label>
+            <input type="radio" name="rating" id="star4" value="4"><label for="star4" title="4 stars: Very good"><span aria-hidden="true">★</span><span class="visually-hidden">4 stars, very good</span></label>
+            <input type="radio" name="rating" id="star5" value="5"><label for="star5" title="5 stars: Excellent"><span aria-hidden="true">★</span><span class="visually-hidden">5 stars, excellent</span></label>
+          </div>
+          <span class="rating-label" id="ratingLabel" aria-hidden="true">Tap a star to rate</span>
+        </fieldset>
+        <div class="form-row"><div><label for="reviewerName">Your name *</label><input id="reviewerName" name="customer_name" type="text" placeholder="e.g. Priya R." autocomplete="name" minlength="2" maxlength="80" required></div><div><label for="reviewerCity">Your city</label><input id="reviewerCity" name="customer_location" type="text" placeholder="e.g. Chennai" maxlength="80"></div></div>
+        <label for="reviewerTrip">Trip or place you visited</label><input id="reviewerTrip" name="trip_name" type="text" list="reviewTripOptions" placeholder="e.g. Kerala Honeymoon Retreat" maxlength="120">
+        <label for="reviewerText">Your review *</label><textarea id="reviewerText" name="review_text" rows="4" minlength="10" maxlength="1200" placeholder="How was the planning, the travel, the hotels and the places you saw?" required></textarea>
+        <div class="hp-field" hidden><label for="reviewHp">Leave this empty</label><input id="reviewHp" name="hp_check" type="text" tabindex="-1" autocomplete="off"></div>
+        <p class="form-error" id="reviewFormError" role="alert" hidden></p>
+        <div class="button-row"><button type="submit" class="btn btn-orange" id="reviewSubmit">Post my review</button><button type="button" class="btn btn-plain" id="reviewCancel">Cancel</button></div>
+        <p class="form-note">Your name, city and review will be shown publicly on this website.</p>
+      </form>
+    </div>
+    <p class="review-thanks" id="reviewThanks" role="status" tabindex="-1" hidden></p>
     <div class="review-grid" id="reviewGrid"></div>
-    <p class="empty-state" id="reviewsEmpty" hidden>Reviews from our travellers will appear here soon.</p>
+    <div class="review-more"><button type="button" class="btn btn-navy" id="moreReviews" hidden>Show more reviews</button></div>
+    <p class="empty-state" id="reviewsEmpty" hidden>No reviews yet. Be the first to share your experience!</p>
   </div>
+  <datalist id="reviewTripOptions"><option>Ooty Hill Station Escape</option><option>Kerala Honeymoon Retreat</option><option>Tamil Nadu Temple Trail</option><option>Coorg &amp; Mysuru Explorer</option></datalist>
 </section>
 
 <section class="section contact-section" id="contact">
@@ -141,7 +168,7 @@
       <div class="contact-point"><span>📅</span><div><strong>Select Your Travel Dates</strong><p>Share your preferred dates and trip duration.</p></div></div>
       <div class="contact-point"><span>💬</span><div><strong>Receive Travel Assistance</strong><p>Discuss your budget and travel preferences with us.</p></div></div>
       <div class="owner-card" id="ownerCard">
-        <strong>Talk to <span data-config="owner">Sudhakar</span></strong>
+        <strong>Talk to <span data-config="owner">Vijay K</span></strong>
         <ul class="contact-list" id="contactList"></ul>
         <p class="muted" id="contactPending">Phone and email details will be added here soon. Send us an enquiry and we'll get back to you.</p>
       </div>
@@ -163,7 +190,7 @@
       <div class="contact-form form-success" id="enquirySuccess" hidden tabindex="-1">
         <div class="success-icon" aria-hidden="true">✓</div>
         <h3>Thank you, <span id="successName"></span>!</h3>
-        <p>We've received your trip requirements and will contact you on <strong id="successPhone"></strong> soon.</p>
+        <p>We've received your trip requirements and will contact you on <strong id="successPhone"></strong> soon. Once the plan is ready, we'll send you a secure link to see your booking and pay the advance by UPI.</p>
         <div class="button-row center"><a class="btn btn-whatsapp" id="successWhatsApp" target="_blank" rel="noopener" hidden>Chat on WhatsApp</a><button class="btn btn-navy" type="button" id="newEnquiry">Send another enquiry</button></div>
       </div>
     </div>
@@ -177,7 +204,7 @@
       <div class="footer-brand"><a href="#home"><img src="assets/logo.png" alt="TUNIJUL Tours and Travels logo" class="footer-logo" width="417" height="240"></a><p>Discover new destinations and create unforgettable travel memories across Tamil Nadu, Kerala and Karnataka with TUNIJUL Tours and Travels.</p></div>
       <div class="footer-col"><h3>Quick Links</h3><a href="#destinations">Destinations</a><a href="#places">Tourist Places</a><a href="#packages">Tour Packages</a><a href="#reviews">Reviews</a><a href="admin.html">Admin Login</a></div>
       <div class="footer-col"><h3>We Travel To</h3><button type="button" class="footer-link state-link" data-state="Tamil Nadu">Tamil Nadu</button><button type="button" class="footer-link state-link" data-state="Kerala">Kerala</button><button type="button" class="footer-link state-link" data-state="Karnataka">Karnataka</button><a href="#packages">Temple Tours</a></div>
-      <div class="footer-col"><h3>Contact</h3><p>Owner: <span data-config="owner">Sudhakar</span></p><div id="footerContact"></div><a href="#contact">Send an Enquiry</a></div>
+      <div class="footer-col"><h3>Contact</h3><p>Owner: <span data-config="owner">Vijay K</span></p><div id="footerContact"></div><a href="#contact">Send an Enquiry</a></div>
     </div>
     <div class="footer-bottom"><p>© <span id="currentYear"></span> TUNIJUL Tours and Travels. All rights reserved.</p><p>Place photos: Wikimedia Commons contributors (credited on each photo).</p></div>
   </div>

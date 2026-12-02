@@ -11,12 +11,17 @@ window.SITE_CONFIG = {
 
   business: {
     name: "TUNIJUL Tours and Travels",
-    owner: "Sudhakar",
-    // Shown as written, e.g. "+91 98765 43210"
-    phone: "",
+    owner: "Vijay K",
+    // Shown as written, e.g. "+91 98765 43210". Add or remove numbers freely.
+    phones: ["+91 97869 66512", "+91 97869 66612"],
     // Digits only, with country code and no "+", e.g. "919876543210"
     whatsapp: "",
     email: "",
     address: "",
+
+    // UPI details for booking payments. Customers see a QR code for this UPI ID.
+    // A business/merchant UPI ID works most reliably with every UPI app.
+    upiId: "",
+    upiName: "",
   },
 };

@@ -2,15 +2,15 @@
 (function () {
   "use strict";
 
-  const { config, db, STATES, el, showToast, formatDate, stars, debounce } = window.App;
+  const { config, db, STATES, el, showToast, formatDate, stars, debounce, todayString, formatMoney, normalisePhone, businessPhones } = window.App;
 
   const BUCKET = "place-images";
   const PUBLIC_PREFIX = `${config.supabaseUrl}/storage/v1/object/public/${BUCKET}/`;
   const MAX_PHOTO_SIDE = 1600;
   const STATUS_LABELS = { new: "New", contacted: "Contacted", booked: "Booked", closed: "Closed" };
-  const PANEL_TITLES = { overview: "Overview", places: "Tourist Places", reviews: "Customer Reviews" };
+  const PANEL_TITLES = { overview: "Overview", bookings: "Bookings & Bills", places: "Tourist Places", reviews: "Customer Reviews" };
 
-  const data = { enquiries: [], places: [], reviews: [] };
+  const data = { enquiries: [], places: [], reviews: [], bookings: [], payments: [], claims: [] };
   let channel = null;
 
   const $ = (id) => document.getElementById(id);
@@ -36,10 +36,12 @@
   }
 
   /** Opens the confirm dialog and resolves to true if the admin confirms. */
-  function confirmDelete(title, message) {
+  function confirmDelete(title, message, actionLabel = "Delete", danger = true) {
     const dialog = $("confirmDialog");
     $("confirmTitle").textContent = title;
     $("confirmMessage").textContent = message;
+    $("confirmButton").textContent = actionLabel;
+    $("confirmButton").className = "btn " + (danger ? "btn-danger" : "btn-navy");
     dialog.returnValue = "";
     dialog.showModal();
     return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true }));
@@ -153,7 +155,7 @@
     $("userInitial").textContent = name.charAt(0).toUpperCase();
     showView("app");
     showPanel(location.hash.slice(1));
-    await Promise.all([loadEnquiries(), loadPlaces(), loadReviews()]);
+    await Promise.all([loadEnquiries(), loadPlaces(), loadReviews(), loadBookings()]);
     subscribe();
   }
 
@@ -163,6 +165,10 @@
     data.enquiries = [];
     data.places = [];
     data.reviews = [];
+    data.bookings = [];
+    data.payments = [];
+    data.claims = [];
+    viewedBookingId = null;
     document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
     showView("login");
   }
@@ -412,6 +418,8 @@
     );
     $("enquiryStatus").value = enquiry.status;
     $("enquiryNotes").value = enquiry.admin_notes || "";
+    const booking = data.bookings.find((b) => b.enquiry_id === enquiry.id);
+    $("bookFromEnquiry").textContent = booking ? `🧾 View booking ${booking.booking_no}` : "🧾 Create booking";
     setFormError("enquiryError", "");
     openDialog($("enquiryDialog"));
   }
@@ -787,7 +795,12 @@
         "div",
         { class: "review-top" },
         el("span", { class: "stars", role: "img", "aria-label": `${review.rating} out of 5 stars` }, stars(review.rating)),
-        el("span", { class: "pill " + (review.is_published ? "pill-shown" : "pill-hidden") }, review.is_published ? "Shown" : "Hidden")
+        el(
+          "span",
+          { class: "review-pills" },
+          review.source === "customer" ? el("span", { class: "pill pill-customer" }, "From customer") : null,
+          el("span", { class: "pill " + (review.is_published ? "pill-shown" : "pill-hidden") }, review.is_published ? "Shown" : "Hidden")
+        )
       ),
       el("blockquote", {}, review.review_text),
       el(
@@ -796,7 +809,7 @@
         el("strong", {}, review.customer_name),
         [review.customer_location, review.trip_name].filter(Boolean).map((part) => " · " + part).join(""),
         el("br"),
-        "Added " + formatDate(review.created_at)
+        (review.source === "customer" ? "Posted on the website " : "Added ") + formatDate(review.created_at, true)
       ),
       el(
         "div",
@@ -908,6 +921,697 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Bookings, payments and bills
+  // ---------------------------------------------------------------------------
+
+  const BOOKING_STATUS = { pending: "Pending", confirmed: "Confirmed", completed: "Completed", cancelled: "Cancelled" };
+  const PAYMENT_METHODS = { upi: "UPI", cash: "Cash", bank_transfer: "Bank transfer", card: "Card", other: "Other" };
+  const BOOKING_LIMIT = 2000;
+  const round2 = (n) => Math.round(Number(n) * 100) / 100;
+
+  let bookingsRequest = 0;
+  let editingBooking = null; // booking open in the form; null for a new one
+  let bookingEnquiry = null; // enquiry a new booking is being created from
+  let viewedBookingId = null; // booking open in the details dialog
+
+  const bookingById = (id) => data.bookings.find((b) => b.id === id);
+  const paymentsFor = (booking) => data.payments.filter((p) => p.booking_id === booking.id);
+  const claimsFor = (booking) => data.claims.filter((c) => c.booking_id === booking.id);
+  const paidFor = (booking) => round2(paymentsFor(booking).reduce((sum, p) => sum + Number(p.amount), 0));
+  const balanceFor = (booking) => round2(Number(booking.total_amount) - paidFor(booking));
+  const isActive = (booking) => booking.status === "pending" || booking.status === "confirmed";
+  const billUrl = (booking) => "bill.html?id=" + encodeURIComponent(booking.id);
+  const paymentLink = (booking) => new URL("pay.html?t=" + booking.payment_token, location.href).href;
+
+  /** Loads up to `max` rows, 1000 at a time (the most Supabase returns per request). */
+  async function fetchAll(makeQuery, max) {
+    const rows = [];
+    for (let from = 0; from < max; from += 1000) {
+      const { data: page, error } = await makeQuery().range(from, Math.min(from + 1000, max) - 1);
+      if (error) return { error };
+      rows.push(...page);
+      if (page.length < 1000) break;
+    }
+    return { data: rows };
+  }
+
+  async function loadBookings() {
+    const request = ++bookingsRequest;
+    const [bookings, payments, claims] = await Promise.all([
+      fetchAll(() => db.from("bookings").select("*").order("created_at", { ascending: false }).order("id"), BOOKING_LIMIT),
+      fetchAll(() => db.from("payments").select("*").order("paid_on").order("created_at").order("id"), 20000),
+      fetchAll(() => db.from("payment_claims").select("*").eq("status", "pending").order("created_at").order("id"), 1000),
+    ]);
+    if (request !== bookingsRequest) return; // a newer refresh has started
+    const error = bookings.error || payments.error || claims.error;
+    if (error) {
+      showToast("Couldn't load bookings: " + friendlyError(error), "error");
+      return;
+    }
+    data.bookings = bookings.data;
+    data.payments = payments.data;
+    data.claims = claims.data;
+    $("bookingLimitNote").hidden = bookings.data.length < BOOKING_LIMIT;
+    $("bookingLimitNote").textContent = `Showing the newest ${BOOKING_LIMIT.toLocaleString("en-IN")} bookings.`;
+    renderAllBookings();
+  }
+
+  function renderAllBookings() {
+    renderBookings();
+    renderClaims();
+    renderBookingStats();
+    if (viewedBookingId && $("bookingView").open) renderBookingView();
+  }
+
+  function bookingStatusPill(booking) {
+    return el("span", { class: "pill bstatus-" + booking.status }, BOOKING_STATUS[booking.status]);
+  }
+
+  function bookingRow(booking) {
+    const balance = balanceFor(booking);
+    const waiting = claimsFor(booking).length;
+    return el(
+      "tr",
+      { class: waiting ? "is-new" : null },
+      el(
+        "td",
+        { "data-label": "Booking", class: "nowrap" },
+        el("div", {}, el("span", { class: "cell-strong" }, booking.booking_no), el("span", { class: "cell-sub" }, formatDate(booking.created_at)))
+      ),
+      el(
+        "td",
+        { "data-label": "Customer" },
+        el(
+          "div",
+          {},
+          el("span", { class: "cell-strong" }, booking.customer_name),
+          el("span", { class: "cell-sub" }, el("a", { href: "tel:+91" + booking.customer_phone, "data-focus-key": "btel:" + booking.id }, booking.customer_phone))
+        )
+      ),
+      el("td", { "data-label": "Trip" }, booking.trip_name),
+      el("td", { "data-label": "Travel date", class: "nowrap" }, booking.travel_date ? formatDate(booking.travel_date) : "—"),
+      el("td", { "data-label": "Total", class: "num" }, formatMoney(booking.total_amount)),
+      el(
+        "td",
+        { "data-label": "Paid", class: "num" },
+        el("div", {}, formatMoney(paidFor(booking)), waiting ? el("span", { class: "cell-sub waiting" }, `${waiting} to confirm`) : null)
+      ),
+      el(
+        "td",
+        { "data-label": "Balance", class: "num " + (balance > 0 ? "balance-due" : "balance-clear") },
+        balance > 0 ? formatMoney(balance) : Number(booking.total_amount) > 0 ? "Paid ✓" : "—"
+      ),
+      el("td", { "data-label": "Status" }, bookingStatusPill(booking)),
+      el(
+        "td",
+        { class: "actions-cell" },
+        el(
+          "div",
+          { class: "row-actions" },
+          el(
+            "button",
+            { type: "button", class: "btn btn-ghost btn-small", "data-focus-key": "bview:" + booking.id, onclick: () => openBookingView(booking.id) },
+            "Open"
+          ),
+          el("a", { class: "btn btn-ghost btn-small", href: billUrl(booking), target: "_blank", rel: "noopener", "data-focus-key": "bbill:" + booking.id }, "Bill")
+        )
+      )
+    );
+  }
+
+  function renderBookings() {
+    const term = $("bookingSearch").value.trim().toLowerCase();
+    const filter = $("bookingStatusFilter").value;
+    const rows = data.bookings.filter(
+      (b) =>
+        (filter === "all" || (filter === "active" ? isActive(b) : b.status === filter)) &&
+        (!term || [b.booking_no, b.customer_name, b.customer_phone, b.customer_email, b.trip_name].join(" ").toLowerCase().includes(term))
+    );
+    keepFocus($("bookingRows"), () => $("bookingRows").replaceChildren(...rows.map(bookingRow)));
+    $("bookingTable").hidden = rows.length === 0;
+    $("bookingEmpty").hidden = rows.length > 0;
+    $("bookingEmpty").textContent = data.bookings.length
+      ? "No bookings match your search or filter."
+      : "No bookings yet. Click “New booking”, or open an enquiry on the Overview page and choose “Create booking”.";
+  }
+
+  function claimItem(claim, showBooking) {
+    const booking = bookingById(claim.booking_id);
+    const details = [`UPI ref ${claim.upi_reference}`, claim.payer_name ? `paid by ${claim.payer_name}` : null, formatDate(claim.created_at, true)];
+    return el(
+      "article",
+      { class: "claim-item" },
+      el(
+        "div",
+        { class: "claim-main" },
+        el("strong", { class: "claim-amount" }, formatMoney(claim.amount)),
+        showBooking && booking ? el("span", {}, `${booking.booking_no} · ${booking.customer_name} · ${booking.trip_name}`) : null,
+        el("span", { class: "cell-sub" }, details.filter(Boolean).join(" · "))
+      ),
+      el(
+        "div",
+        { class: "row-actions" },
+        showBooking && booking
+          ? el(
+              "button",
+              { type: "button", class: "btn btn-ghost btn-small", "data-focus-key": "copen:" + claim.id, onclick: () => openBookingView(booking.id) },
+              "Open booking"
+            )
+          : null,
+        el(
+          "button",
+          { type: "button", class: "btn btn-navy btn-small", "data-focus-key": "caccept:" + claim.id, onclick: () => acceptClaim(claim) },
+          "Confirm received"
+        ),
+        el(
+          "button",
+          { type: "button", class: "btn btn-danger-outline btn-small", "data-focus-key": "creject:" + claim.id, onclick: () => rejectClaim(claim) },
+          "Not received"
+        )
+      )
+    );
+  }
+
+  function renderClaims() {
+    $("claimsCard").hidden = data.claims.length === 0;
+    keepFocus($("claimList"), () => $("claimList").replaceChildren(...data.claims.map((claim) => claimItem(claim, true))));
+    $("claimBadge").textContent = data.claims.length;
+    $("claimBadge").hidden = data.claims.length === 0;
+  }
+
+  function renderBookingStats() {
+    const active = data.bookings.filter(isActive);
+    const month = todayString().slice(0, 7);
+    const thisMonth = data.payments.filter((p) => p.paid_on.slice(0, 7) === month);
+    $("statClaims").textContent = data.claims.length;
+    $("statActive").textContent = active.length;
+    $("statActiveSub").textContent = `${active.filter((b) => b.status === "confirmed").length} confirmed · ${
+      active.filter((b) => b.status === "pending").length
+    } waiting for advance`;
+    $("statReceived").textContent = formatMoney(thisMonth.reduce((sum, p) => sum + Number(p.amount), 0));
+    $("statReceivedSub").textContent = `${thisMonth.length} ${thisMonth.length === 1 ? "payment" : "payments"}`;
+    $("statBalance").textContent = formatMoney(active.reduce((sum, b) => sum + Math.max(balanceFor(b), 0), 0));
+  }
+
+  $("bookingSearch").addEventListener("input", debounce(renderBookings, 150));
+  $("bookingStatusFilter").addEventListener("change", renderBookings);
+
+  // --- Booking form ----------------------------------------------------------
+
+  function addItemRow(item) {
+    const row = el(
+      "div",
+      { class: "item-row" },
+      el("input", {
+        class: "item-desc",
+        "aria-label": "Item description",
+        maxlength: "200",
+        required: true,
+        value: item.description,
+        placeholder: "e.g. Innova car, 4 days",
+      }),
+      el("input", { class: "item-qty", type: "number", min: "0.01", max: "1000", step: "any", inputmode: "decimal", "aria-label": "Quantity", required: true, value: String(item.quantity) }),
+      el("input", {
+        class: "item-rate",
+        type: "number",
+        min: "0",
+        max: "10000000",
+        step: "any",
+        inputmode: "decimal",
+        "aria-label": "Rate in rupees",
+        required: true,
+        value: item.rate === "" ? "" : String(item.rate),
+      }),
+      el("span", { class: "item-amount num" }),
+      el(
+        "button",
+        {
+          type: "button",
+          class: "icon-btn",
+          "aria-label": "Remove this item",
+          onclick: () => {
+            row.remove();
+            if (!$("bkItems").children.length) addItemRow({ description: "", quantity: 1, rate: "" });
+            updateBookingTotals();
+            $("bkAddItem").focus();
+          },
+        },
+        "×"
+      )
+    );
+    $("bkItems").append(row);
+    return row;
+  }
+
+  function readItems() {
+    return [...$("bkItems").querySelectorAll(".item-row")].map((row) => ({
+      description: row.querySelector(".item-desc").value.trim(),
+      quantity: Number(row.querySelector(".item-qty").value),
+      rate: Number(row.querySelector(".item-rate").value),
+    }));
+  }
+
+  /** Shows each line's amount and the totals; the database works out the same total when saving. */
+  function updateBookingTotals() {
+    let subtotal = 0;
+    for (const row of $("bkItems").querySelectorAll(".item-row")) {
+      const amount = round2((Number(row.querySelector(".item-qty").value) || 0) * (Number(row.querySelector(".item-rate").value) || 0));
+      subtotal = round2(subtotal + amount);
+      row.querySelector(".item-amount").textContent = formatMoney(amount);
+    }
+    const discount = Number($("bkDiscount").value) || 0;
+    const total = Math.max(round2(subtotal - discount), 0);
+    const advance = Number($("bkAdvance").value) || 0;
+    $("bkTotals").replaceChildren(
+      el("dt", {}, "Subtotal"),
+      el("dd", {}, formatMoney(subtotal)),
+      el("dt", {}, "Discount"),
+      el("dd", {}, "− " + formatMoney(discount)),
+      el("dt", { class: "grand" }, "Total"),
+      el("dd", { class: "grand" }, formatMoney(total)),
+      el("dt", {}, "Advance to collect"),
+      el("dd", {}, formatMoney(advance))
+    );
+    return { total, advance };
+  }
+
+  $("bkItems").addEventListener("input", updateBookingTotals);
+  $("bkDiscount").addEventListener("input", updateBookingTotals);
+  $("bkAdvance").addEventListener("input", updateBookingTotals);
+  $("bkPhone").addEventListener("input", () => $("bkPhone").setCustomValidity(""));
+  $("bkAddItem").addEventListener("click", () => {
+    addItemRow({ description: "", quantity: 1, rate: "" }).querySelector(".item-desc").focus();
+    updateBookingTotals();
+  });
+
+  function openBookingForm(booking, enquiry) {
+    editingBooking = booking || null;
+    bookingEnquiry = booking ? null : enquiry || null;
+    $("bookingForm").reset();
+    $("bkPhone").setCustomValidity("");
+    setFormError("bookingError", "");
+    $("bkItems").replaceChildren();
+    $("bookingDialogTitle").textContent = booking ? `Edit booking ${booking.booking_no}` : enquiry ? `New booking for ${enquiry.name}` : "New booking";
+
+    if (booking) {
+      $("bkName").value = booking.customer_name;
+      $("bkPhone").value = booking.customer_phone;
+      $("bkEmail").value = booking.customer_email || "";
+      $("bkTrip").value = booking.trip_name;
+      $("bkTravelDate").value = booking.travel_date || "";
+      $("bkReturnDate").value = booking.return_date || "";
+      $("bkTravellers").value = booking.travellers || "";
+      $("bkStatus").value = booking.status;
+      $("bkDiscount").value = booking.discount;
+      $("bkAdvance").value = booking.advance_amount;
+      $("bkNotes").value = booking.notes || "";
+    } else if (enquiry) {
+      $("bkName").value = enquiry.name;
+      $("bkPhone").value = enquiry.phone;
+      $("bkTrip").value = enquiry.destination;
+      $("bkTravelDate").value = enquiry.travel_date || "";
+      $("bkTravellers").value = enquiry.travellers || "";
+      $("bkNotes").value = [enquiry.message, enquiry.admin_notes].filter(Boolean).join("\n");
+    }
+    const items = booking && booking.items.length ? booking.items : [{ description: "", quantity: 1, rate: "" }];
+    items.forEach(addItemRow);
+    updateBookingTotals();
+    openDialog($("bookingDialog"));
+  }
+
+  $("addBooking").addEventListener("click", () => openBookingForm(null, null));
+
+  $("bookingForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const dialog = $("bookingDialog");
+    const session = dialog.dataset.session;
+    const booking = editingBooking;
+    const enquiry = bookingEnquiry;
+    setFormError("bookingError", "");
+
+    const phone = normalisePhone($("bkPhone").value);
+    $("bkPhone").setCustomValidity($("bkPhone").value && !phone ? "Please enter a valid 10-digit mobile number." : "");
+    if (!$("bookingForm").reportValidity()) return;
+
+    const items = readItems();
+    const { total, advance } = updateBookingTotals();
+    const travelDate = $("bkTravelDate").value;
+    const returnDate = $("bkReturnDate").value;
+    if (advance > total) {
+      setFormError("bookingError", `The advance (${formatMoney(advance)}) can't be more than the total (${formatMoney(total)}).`);
+      $("bkAdvance").focus();
+      return;
+    }
+    if (travelDate && returnDate && returnDate < travelDate) {
+      setFormError("bookingError", "The return date is before the travel date.");
+      $("bkReturnDate").focus();
+      return;
+    }
+
+    const record = {
+      customer_name: $("bkName").value.trim(),
+      customer_phone: phone,
+      customer_email: $("bkEmail").value.trim() || null,
+      trip_name: $("bkTrip").value.trim(),
+      travel_date: travelDate || null,
+      return_date: returnDate || null,
+      travellers: $("bkTravellers").value.trim() || null,
+      items,
+      discount: Number($("bkDiscount").value) || 0,
+      advance_amount: advance,
+      status: $("bkStatus").value,
+      notes: $("bkNotes").value.trim() || null,
+    };
+    if (!booking && enquiry) record.enquiry_id = enquiry.id;
+
+    const button = $("saveBooking");
+    button.disabled = true;
+    setBusy(dialog, true);
+    try {
+      const query = booking ? db.from("bookings").update(record).eq("id", booking.id) : db.from("bookings").insert(record);
+      const { data: saved, error } = await query.select().maybeSingle();
+      if (error || !saved) throw error || new Error("This booking could not be saved. It may have been deleted.");
+      upsertLocal(data.bookings, saved);
+      data.bookings.sort((a, b) => b.created_at.localeCompare(a.created_at));
+      renderAllBookings();
+      setBusy(dialog, false);
+      closeIfSame(dialog, session);
+      showToast(booking ? `${saved.booking_no} updated` : `Booking ${saved.booking_no} created`, "success");
+      // The totals may have changed, so start the payment form again from the new amounts.
+      if (booking && viewedBookingId === saved.id && $("bookingView").open) resetPaymentForm(saved);
+      if (!booking) {
+        if (enquiry && enquiry.status !== "booked") {
+          await saveEnquiry(enquiry, { status: "booked" }).catch((err) => console.warn("Could not mark the enquiry as booked", err));
+        }
+        showPanel("bookings");
+        openBookingView(saved.id);
+      }
+    } catch (error) {
+      reportDialogError(dialog, session, "bookingError", "Couldn't save the booking: " + friendlyError(error));
+    } finally {
+      setBusy(dialog, false);
+      button.disabled = false;
+    }
+  });
+
+  // Enquiry dialog: turn the enquiry into a booking (or open its booking).
+  $("bookFromEnquiry").addEventListener("click", () => {
+    const enquiry = currentEnquiry;
+    const existing = data.bookings.find((b) => b.enquiry_id === enquiry.id);
+    $("enquiryDialog").close();
+    if (existing) {
+      showPanel("bookings");
+      openBookingView(existing.id);
+    } else {
+      openBookingForm(null, enquiry);
+    }
+  });
+
+  // --- Booking details --------------------------------------------------------
+
+  function paymentMessage(booking) {
+    const paid = paidFor(booking);
+    const balance = balanceFor(booking);
+    const advanceDue = round2(Number(booking.advance_amount) - paid);
+    const phone = businessPhones()[0];
+    const lines = [
+      `Hi ${booking.customer_name.trim().split(" ")[0]}, thank you for booking with ${config.business.name}!`,
+      "",
+      `Booking: ${booking.booking_no}`,
+      `Trip: ${booking.trip_name}${booking.travel_date ? " (" + formatDate(booking.travel_date) + ")" : ""}`,
+      `Total: ${formatMoney(booking.total_amount)}`,
+    ];
+    if (advanceDue > 0) lines.push(`Advance to pay now: ${formatMoney(advanceDue)}`);
+    if (paid > 0) lines.push(`Paid so far: ${formatMoney(paid)}`);
+    if (balance > 0) lines.push(`Balance: ${formatMoney(balance)}`, "", "You can see your booking and pay by UPI here:", paymentLink(booking));
+    lines.push("", `– ${config.business.owner}${phone ? ", " + phone : ""}`);
+    return lines.join("\n");
+  }
+
+  /** Amount to suggest for the next payment: what is left of the advance, else the balance. */
+  function suggestedAmount(booking) {
+    const advanceLeft = round2(Number(booking.advance_amount) - paidFor(booking));
+    const balance = balanceFor(booking);
+    return advanceLeft > 0 ? advanceLeft : balance > 0 ? balance : "";
+  }
+
+  function resetPaymentForm(booking) {
+    setFormError("paymentError", "");
+    $("payAmount").value = suggestedAmount(booking);
+    $("payMethod").value = "upi";
+    $("payReference").value = "";
+    $("payDate").value = todayString();
+  }
+
+  function openBookingView(id) {
+    viewedBookingId = id;
+    const booking = bookingById(id);
+    if (!booking) return;
+    renderBookingView();
+    resetPaymentForm(booking);
+    if (!$("bookingView").open) openDialog($("bookingView"));
+  }
+
+  function renderBookingView() {
+    const booking = bookingById(viewedBookingId);
+    if (!booking) {
+      // Deleted (here or by another admin) while open.
+      if ($("bookingView").open) $("bookingView").close();
+      return;
+    }
+    const paid = paidFor(booking);
+    const balance = balanceFor(booking);
+    const payments = paymentsFor(booking);
+    const claims = claimsFor(booking);
+    const dates = [booking.travel_date, booking.return_date].filter(Boolean).map((d) => formatDate(d)).join(" – ");
+
+    $("bookingViewTitle").replaceChildren(`Booking ${booking.booking_no} `, bookingStatusPill(booking));
+    const summary = [
+      ["Customer", booking.customer_name],
+      ["Mobile", el("a", { href: "tel:+91" + booking.customer_phone }, booking.customer_phone)],
+      ["Email", booking.customer_email],
+      ["Trip", booking.trip_name],
+      ["Travel dates", dates],
+      ["Travellers", booking.travellers],
+      ["Notes", booking.notes],
+    ].filter(([, value]) => value);
+    $("bvSummary").replaceChildren(el("dl", { class: "detail-list" }, summary.flatMap(([term, value]) => [el("dt", {}, term), el("dd", {}, value)])));
+
+    const box = (label, value, extra) => el("div", { class: "money-box" + (extra ? " " + extra : "") }, el("span", {}, label), el("strong", {}, value));
+    $("bvMoney").replaceChildren(
+      box("Total", formatMoney(booking.total_amount)),
+      box("Advance", formatMoney(booking.advance_amount), paid >= Number(booking.advance_amount) && Number(booking.advance_amount) > 0 ? "is-done" : ""),
+      box("Paid", formatMoney(paid)),
+      box("Balance", balance > 0 ? formatMoney(balance) : "Nothing due", balance > 0 ? "is-due" : "is-done")
+    );
+
+    $("bvLink").value = paymentLink(booking);
+    $("bvShare").replaceChildren(
+      el(
+        "a",
+        {
+          class: "btn btn-whatsapp btn-small",
+          href: `https://wa.me/91${booking.customer_phone}?text=${encodeURIComponent(paymentMessage(booking))}`,
+          target: "_blank",
+          rel: "noopener",
+        },
+        "💬 Send on WhatsApp"
+      ),
+      el("a", { class: "btn btn-ghost btn-small", href: paymentLink(booking), target: "_blank", rel: "noopener" }, "Open payment page")
+    );
+
+    $("bvClaimsSection").hidden = claims.length === 0;
+    keepFocus($("bvClaims"), () => $("bvClaims").replaceChildren(...claims.map((claim) => claimItem(claim, false))));
+
+    keepFocus($("bvPayments"), () =>
+      $("bvPayments").replaceChildren(
+        payments.length
+          ? el(
+              "table",
+              { class: "data-table payments-table" },
+              el("thead", {}, el("tr", {}, ["Date", "Paid by", "Reference", "Amount", ""].map((h) => el("th", { class: h === "Amount" ? "num" : null }, h)))),
+              el(
+                "tbody",
+                {},
+                payments.map((payment) =>
+                  el(
+                    "tr",
+                    {},
+                    el("td", { "data-label": "Date", class: "nowrap" }, formatDate(payment.paid_on)),
+                    el("td", { "data-label": "Paid by" }, PAYMENT_METHODS[payment.method] || payment.method),
+                    el("td", { "data-label": "Reference" }, [payment.reference, payment.note].filter(Boolean).join(" · ") || "—"),
+                    el("td", { "data-label": "Amount", class: "num" }, formatMoney(payment.amount)),
+                    el(
+                      "td",
+                      { class: "actions-cell" },
+                      el(
+                        "button",
+                        {
+                          type: "button",
+                          class: "btn btn-danger-outline btn-small",
+                          "data-focus-key": "pdel:" + payment.id,
+                          "aria-label": `Delete payment of ${formatMoney(payment.amount)} on ${formatDate(payment.paid_on)}`,
+                          onclick: () => deletePayment(payment),
+                        },
+                        "Delete"
+                      )
+                    )
+                  )
+                )
+              )
+            )
+          : el("p", { class: "card-sub" }, "No payments yet.")
+      )
+    );
+    $("printBill").href = billUrl(booking);
+  }
+
+  $("bvCopy").addEventListener("click", async () => {
+    const input = $("bvLink");
+    try {
+      await navigator.clipboard.writeText(input.value);
+    } catch {
+      input.select();
+      document.execCommand("copy");
+    }
+    showToast("Payment link copied", "success");
+  });
+
+  $("editBooking").addEventListener("click", () => openBookingForm(bookingById(viewedBookingId), null));
+  $("payAmount").addEventListener("input", () => setFormError("paymentError", ""));
+
+  $("deleteBooking").addEventListener("click", async () => {
+    const booking = bookingById(viewedBookingId);
+    if (!booking) return;
+    const ok = await confirmDelete(
+      `Delete booking ${booking.booking_no}?`,
+      `The booking for ${booking.customer_name}, its ${paymentsFor(booking).length} recorded payment(s) and its payment link will be deleted permanently.`
+    );
+    if (!ok) return;
+    const { data: deleted, error } = await db.from("bookings").delete().eq("id", booking.id).select("id");
+    if (error || !deleted.length) {
+      showToast("Couldn't delete: " + friendlyError(error || "Not found"), "error");
+      return;
+    }
+    $("bookingView").close();
+    data.bookings = data.bookings.filter((b) => b.id !== booking.id);
+    data.payments = data.payments.filter((p) => p.booking_id !== booking.id);
+    data.claims = data.claims.filter((c) => c.booking_id !== booking.id);
+    renderAllBookings();
+    showToast(`Booking ${booking.booking_no} deleted`);
+  });
+
+  /** After money comes in: a pending booking becomes confirmed once its advance is paid. */
+  async function afterPayment(bookingId) {
+    const booking = bookingById(bookingId);
+    if (booking && booking.status === "pending" && Number(booking.advance_amount) > 0 && paidFor(booking) >= Number(booking.advance_amount)) {
+      const { data: saved, error } = await db.from("bookings").update({ status: "confirmed" }).eq("id", booking.id).select().maybeSingle();
+      if (!error && saved) {
+        upsertLocal(data.bookings, saved);
+        renderAllBookings();
+        showToast(`Advance received: ${saved.booking_no} is now confirmed`, "success");
+        return true;
+      }
+    }
+    renderAllBookings();
+    return false;
+  }
+
+  $("paymentForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setFormError("paymentError", "");
+    const booking = bookingById(viewedBookingId);
+    if (!booking || !$("paymentForm").reportValidity()) return;
+    const amount = round2($("payAmount").value);
+    const balance = balanceFor(booking);
+    if (!(amount > 0)) {
+      setFormError("paymentError", "Please enter the amount received.");
+      $("payAmount").focus();
+      return;
+    }
+    if (amount > balance) {
+      setFormError(
+        "paymentError",
+        balance > 0
+          ? `That's more than the balance due (${formatMoney(balance)}). If the price changed, edit the booking first.`
+          : "Nothing is due on this booking. If the price changed, edit the booking first."
+      );
+      $("payAmount").focus();
+      return;
+    }
+
+    const button = $("savePayment");
+    button.disabled = true;
+    const { data: saved, error } = await db
+      .from("payments")
+      .insert({ booking_id: booking.id, amount, method: $("payMethod").value, reference: $("payReference").value.trim() || null, paid_on: $("payDate").value })
+      .select()
+      .maybeSingle();
+    button.disabled = false;
+    if (error || !saved) {
+      setFormError("paymentError", "Couldn't record the payment: " + friendlyError(error || "Not saved"));
+      return;
+    }
+    data.payments.push(saved);
+    const confirmed = await afterPayment(booking.id);
+    if (!confirmed) showToast(`${formatMoney(amount)} recorded for ${booking.booking_no}`, "success");
+    resetPaymentForm(bookingById(booking.id));
+  });
+
+  async function deletePayment(payment) {
+    const ok = await confirmDelete("Delete this payment?", `${formatMoney(payment.amount)} received on ${formatDate(payment.paid_on)} will be removed from the booking and its bill.`);
+    if (!ok) return;
+    const { data: deleted, error } = await db.from("payments").delete().eq("id", payment.id).select("id");
+    if (error || !deleted.length) {
+      showToast("Couldn't delete: " + friendlyError(error || "Not found"), "error");
+      return;
+    }
+    data.payments = data.payments.filter((p) => p.id !== payment.id);
+    renderAllBookings();
+    showToast("Payment deleted");
+  }
+
+  async function acceptClaim(claim) {
+    const ok = await confirmDelete(
+      "Confirm this payment?",
+      `Only confirm once ${formatMoney(claim.amount)} (UPI ref ${claim.upi_reference}) has reached your bank or UPI app. It will be added to the booking and its bill.`,
+      "Confirm received",
+      false
+    );
+    if (!ok) return;
+    const { error } = await db.rpc("accept_payment_claim", { p_claim_id: claim.id });
+    if (error) {
+      showToast("Couldn't confirm: " + friendlyError(error), "error");
+      return;
+    }
+    await loadBookings();
+    const confirmed = await afterPayment(claim.booking_id);
+    if (!confirmed) showToast(`${formatMoney(claim.amount)} confirmed and added to the bill`, "success");
+  }
+
+  async function rejectClaim(claim) {
+    const ok = await confirmDelete(
+      "Mark as not received?",
+      `Do this if ${formatMoney(claim.amount)} (UPI ref ${claim.upi_reference}) never reached your account. It will not be added to the bill.`,
+      "Not received"
+    );
+    if (!ok) return;
+    const { data: saved, error } = await db
+      .from("payment_claims")
+      .update({ status: "rejected", reviewed_at: new Date().toISOString() })
+      .eq("id", claim.id)
+      .select("id")
+      .maybeSingle();
+    if (error || !saved) {
+      showToast("Couldn't update: " + friendlyError(error || "Not found"), "error");
+      return;
+    }
+    data.claims = data.claims.filter((c) => c.id !== claim.id);
+    renderAllBookings();
+    showToast("Marked as not received");
+  }
+
+  // ---------------------------------------------------------------------------
   // Live updates: new enquiries appear without refreshing.
   // ---------------------------------------------------------------------------
 
@@ -916,6 +1620,7 @@
     const refreshEnquiries = debounce(loadEnquiries, 300);
     const refreshPlaces = debounce(loadPlaces, 300);
     const refreshReviews = debounce(loadReviews, 300);
+    const refreshBookings = debounce(loadBookings, 300);
     channel = db
       .channel("admin-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "enquiries" }, (payload) => {
@@ -923,7 +1628,20 @@
         refreshEnquiries();
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "places" }, refreshPlaces)
-      .on("postgres_changes", { event: "*", schema: "public", table: "reviews" }, refreshReviews)
+      .on("postgres_changes", { event: "*", schema: "public", table: "reviews" }, (payload) => {
+        if (payload.eventType === "INSERT" && payload.new.source === "customer") {
+          showToast(`New review from ${payload.new.customer_name}: ${stars(payload.new.rating)}`, "success");
+        }
+        refreshReviews();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "bookings" }, refreshBookings)
+      .on("postgres_changes", { event: "*", schema: "public", table: "payments" }, refreshBookings)
+      .on("postgres_changes", { event: "*", schema: "public", table: "payment_claims" }, (payload) => {
+        if (payload.eventType === "INSERT") {
+          showToast(`A customer sent a UPI payment of ${formatMoney(payload.new.amount)}. Check it in Bookings & Bills.`, "success");
+        }
+        refreshBookings();
+      })
       .subscribe();
   }
 

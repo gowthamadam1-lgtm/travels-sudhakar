@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en" data-page="admin">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Bill | TUNIJUL Tours and Travels</title>
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/bill.css">
+</head>
+<body>
+<div class="bill-toolbar no-print">
+  <a href="admin.html#bookings" class="toolbar-link">← Admin portal</a>
+  <span class="toolbar-tip">Tip: choose “Save as PDF” in the print window to send the bill on WhatsApp.</span>
+  <button type="button" class="btn" id="printButton" disabled>🖨 Print / Save as PDF</button>
+</div>
+
+<p class="bill-message" id="billMessage" role="status">Loading the bill…</p>
+
+<main class="bill" id="bill" hidden>
+  <header class="bill-head">
+    <div class="bill-brand">
+      <img src="assets/logo.png" alt="TUNIJUL Tours and Travels logo" class="bill-logo" width="417" height="240">
+      <div class="bill-business">
+        <strong id="bBusiness"></strong>
+        <span id="bOwner"></span>
+        <span id="bContacts"></span>
+        <span id="bAddress"></span>
+      </div>
+    </div>
+    <div class="bill-title">
+      <h1>BILL</h1>
+      <dl>
+        <dt>Bill no.</dt><dd id="bNo"></dd>
+        <dt>Bill date</dt><dd id="bDate"></dd>
+        <dt>Booked on</dt><dd id="bBooked"></dd>
+      </dl>
+    </div>
+  </header>
+
+  <section class="bill-parties">
+    <div><h2>Billed to</h2><div id="bCustomer"></div></div>
+    <div><h2>Trip</h2><div id="bTrip"></div></div>
+  </section>
+
+  <table class="bill-table" id="bItems"></table>
+
+  <section class="bill-payments" id="bPaymentsSection">
+    <h2>Payments received</h2>
+    <table class="bill-table compact" id="bPayments"></table>
+  </section>
+
+  <section class="bill-summary" id="bSummary"></section>
+
+  <section class="bill-pay" id="bPay" hidden>
+    <img id="bQr" alt="" width="150" height="150">
+    <div>
+      <strong id="bPayTitle"></strong>
+      <span>Scan with any UPI app (Google Pay, PhonePe, Paytm…)</span>
+      <span>UPI ID: <strong id="bUpiId"></strong></span>
+    </div>
+  </section>
+
+  <footer class="bill-foot">
+    <p>Thank you for travelling with us!</p>
+    <p class="small">This is a computer-generated bill.</p>
+  </footer>
+</main>
+
+<script src="js/vendor/supabase-js-2.117.2.min.js"></script>
+<script src="js/vendor/qrcode-generator-2.0.4.js"></script>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/bill.js"></script>
+</body>
+</html>

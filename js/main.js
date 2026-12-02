@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  const { config, db, STATES, el, showToast, todayString, stars, debounce } = window.App;
+  const { config, db, STATES, el, showToast, todayString, formatDate, stars, debounce, businessPhones, telLink, normalisePhone } = window.App;
   const business = config.business;
 
   const state = {
@@ -66,7 +66,7 @@
     document.querySelectorAll('[data-config="owner"]').forEach((node) => (node.textContent = business.owner));
 
     const items = [];
-    if (business.phone) items.push(["📞", business.phone, "tel:" + business.phone.replace(/[^\d+]/g, "")]);
+    for (const number of businessPhones()) items.push(["📞", number, telLink(number)]);
     if (whatsappLink()) items.push(["💬", "WhatsApp us", whatsappLink()]);
     if (business.email) items.push(["✉️", business.email, "mailto:" + business.email]);
     if (business.address) items.push(["📍", business.address, null]);
@@ -296,9 +296,41 @@
   // Reviews
   // ---------------------------------------------------------------------------
 
+  const REVIEWS_PER_PAGE = 6;
+  const reviewGrid = document.getElementById("reviewGrid");
+  const moreReviews = document.getElementById("moreReviews");
+  let reviews = [];
+  let reviewsShown = REVIEWS_PER_PAGE;
   let reviewsRequest = 0;
   let reviewsLoaded = false;
   let reviewsSnapshot = "";
+
+  function reviewCard(review) {
+    return el(
+      "figure",
+      { class: "review-card" },
+      el("div", { class: "review-stars", role: "img", "aria-label": `${review.rating} out of 5 stars` }, stars(review.rating)),
+      el("blockquote", {}, review.review_text),
+      el(
+        "figcaption",
+        {},
+        el("span", { class: "review-avatar", "aria-hidden": "true" }, review.customer_name.trim().charAt(0).toUpperCase()),
+        el(
+          "span",
+          {},
+          el("strong", {}, review.customer_name),
+          el("small", {}, [review.customer_location, review.trip_name, formatDate(review.created_at)].filter(Boolean).join(" · "))
+        )
+      )
+    );
+  }
+
+  function renderReviews() {
+    reviewGrid.replaceChildren(...reviews.slice(0, reviewsShown).map(reviewCard));
+    moreReviews.hidden = reviews.length <= reviewsShown;
+    moreReviews.textContent = `Show more reviews (${reviews.length - reviewsShown} more)`;
+  }
+
   async function loadReviews() {
     const request = ++reviewsRequest;
     const { data, error } = await db
@@ -306,17 +338,16 @@
       .select("id, customer_name, customer_location, rating, review_text, trip_name, created_at")
       .eq("is_published", true)
       .order("created_at", { ascending: false })
-      .limit(24);
+      .limit(100);
     if (request !== reviewsRequest) return; // a newer refresh has started
 
-    const grid = document.getElementById("reviewGrid");
     const empty = document.getElementById("reviewsEmpty");
     const summary = document.getElementById("reviewSummary");
 
     if (error) {
       console.error("Could not load reviews", error);
       if (reviewsLoaded) return; // keep what is on screen after a failed background refresh
-      grid.replaceChildren();
+      reviewGrid.replaceChildren();
       empty.textContent = "We couldn't load reviews right now. Please refresh the page in a moment.";
       empty.hidden = false;
       summary.hidden = true;
@@ -328,28 +359,9 @@
     reviewsSnapshot = snapshot;
     reviewsLoaded = true;
 
-    grid.replaceChildren(
-      ...data.map((review) =>
-        el(
-          "figure",
-          { class: "review-card" },
-          el("div", { class: "review-stars", role: "img", "aria-label": `${review.rating} out of 5 stars` }, stars(review.rating)),
-          el("blockquote", {}, review.review_text),
-          el(
-            "figcaption",
-            {},
-            el("span", { class: "review-avatar", "aria-hidden": "true" }, review.customer_name.trim().charAt(0).toUpperCase()),
-            el(
-              "span",
-              {},
-              el("strong", {}, review.customer_name),
-              el("small", {}, [review.customer_location, review.trip_name].filter(Boolean).join(" · "))
-            )
-          )
-        )
-      )
-    );
-    empty.textContent = "Reviews from our travellers will appear here soon.";
+    reviews = data;
+    renderReviews();
+    empty.textContent = "No reviews yet. Be the first to share your experience!";
     empty.hidden = data.length > 0;
 
     if (data.length) {
@@ -361,6 +373,106 @@
     }
     summary.hidden = data.length === 0;
   }
+
+  moreReviews.addEventListener("click", () => {
+    const firstNew = reviewsShown;
+    reviewsShown += REVIEWS_PER_PAGE;
+    renderReviews();
+    // Move keyboard focus to the first newly shown review.
+    const card = reviewGrid.children[firstNew];
+    if (card) {
+      card.tabIndex = -1;
+      card.focus();
+    }
+  });
+
+  // --- Customers post their own reviews -------------------------------------
+
+  const RATING_WORDS = { 1: "Poor", 2: "Fair", 3: "Good", 4: "Very good", 5: "Excellent" };
+  const writeReview = document.getElementById("writeReview");
+  const reviewFormWrap = document.getElementById("reviewFormWrap");
+  const reviewForm = document.getElementById("reviewForm");
+  const reviewSubmit = document.getElementById("reviewSubmit");
+  const reviewThanks = document.getElementById("reviewThanks");
+  const ratingLabel = document.getElementById("ratingLabel");
+
+  function setReviewError(message) {
+    const box = document.getElementById("reviewFormError");
+    box.textContent = message || "";
+    box.hidden = !message;
+  }
+
+  function showReviewForm(open) {
+    reviewFormWrap.hidden = !open;
+    writeReview.setAttribute("aria-expanded", String(open));
+    if (open) {
+      reviewThanks.hidden = true;
+      reviewForm.querySelector('input[name="rating"]').focus();
+    }
+  }
+
+  writeReview.addEventListener("click", () => showReviewForm(reviewFormWrap.hidden));
+  document.getElementById("reviewCancel").addEventListener("click", () => {
+    showReviewForm(false);
+    writeReview.focus();
+  });
+
+  reviewForm.addEventListener("change", (event) => {
+    if (event.target.name === "rating") ratingLabel.textContent = `${event.target.value} – ${RATING_WORDS[event.target.value]}`;
+  });
+
+  reviewForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setReviewError("");
+    if (!reviewForm.reportValidity()) return;
+
+    const values = Object.fromEntries(new FormData(reviewForm));
+    if (values.customer_name.trim().length < 2) {
+      setReviewError("Please enter your name.");
+      document.getElementById("reviewerName").focus();
+      return;
+    }
+    if (values.review_text.trim().length < 10) {
+      setReviewError("Please write a few words about your trip (at least 10 characters).");
+      document.getElementById("reviewerText").focus();
+      return;
+    }
+
+    const review = {
+      customer_name: values.customer_name.trim(),
+      customer_location: values.customer_location.trim() || null,
+      rating: Number(values.rating),
+      trip_name: values.trip_name.trim() || null,
+      review_text: values.review_text.trim(),
+    };
+
+    reviewSubmit.disabled = true;
+    reviewSubmit.textContent = "Posting…";
+    // Bots fill every field, including the hidden one; skip saving but act normally.
+    const { error } = values.hp_check ? { error: null } : await db.from("reviews").insert(review);
+    reviewSubmit.disabled = false;
+    reviewSubmit.textContent = "Post my review";
+
+    if (error) {
+      console.error("Could not post review", error);
+      setReviewError(
+        error.code === "P0001"
+          ? "Too many reviews have been posted from your connection just now. Please try again in an hour."
+          : ["23514", "42501"].includes(error.code)
+            ? "Some of the details couldn't be accepted. Please check them and try again."
+            : "Sorry, we couldn't post your review. Please check your connection and try again."
+      );
+      return;
+    }
+
+    reviewForm.reset();
+    ratingLabel.textContent = "Tap a star to rate";
+    showReviewForm(false);
+    reviewThanks.textContent = `Thank you, ${review.customer_name.split(" ")[0]}! Your review is now live.`;
+    reviewThanks.hidden = false;
+    reviewThanks.focus();
+    await loadReviews();
+  });
 
   // ---------------------------------------------------------------------------
   // Enquiry form
@@ -400,14 +512,6 @@
     success.hidden = true;
     form.hidden = false;
     setError("");
-  }
-
-  /** Returns a 10-digit Indian mobile number, accepting +91 / 91 / 0 prefixes, or null. */
-  function normalisePhone(raw) {
-    let digits = raw.replace(/\D/g, "");
-    if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
-    else if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
-    return /^[6-9]\d{9}$/.test(digits) ? digits : null;
   }
 
   phoneInput.addEventListener("input", () => {
@@ -455,7 +559,7 @@
 
     if (error) {
       console.error("Could not save enquiry", error);
-      const orCall = business.phone ? `, or call us on ${business.phone}.` : ".";
+      const orCall = businessPhones().length ? `, or call us on ${businessPhones().join(" / ")}.` : ".";
       // 23514 = a database check failed, 42501 = the row was refused: the details, not the connection.
       setError(
         ["23514", "42501"].includes(error.code)

@@ -41,6 +41,7 @@
     <a href="index.html" class="sidebar-logo" target="_blank" rel="noopener"><img src="assets/logo.png" alt="TUNIJUL Tours and Travels" width="417" height="240"></a>
     <nav class="side-nav" aria-label="Admin sections">
       <button type="button" class="nav-item active" data-panel="overview"><span aria-hidden="true">📋</span> Overview <span class="nav-badge" id="newBadge" hidden></span></button>
+      <button type="button" class="nav-item" data-panel="bookings"><span aria-hidden="true">🧾</span> Bookings &amp; Bills <span class="nav-badge" id="claimBadge" hidden></span></button>
       <button type="button" class="nav-item" data-panel="places"><span aria-hidden="true">🏞️</span> Tourist Places</button>
       <button type="button" class="nav-item" data-panel="reviews"><span aria-hidden="true">⭐</span> Reviews</button>
     </nav>
@@ -106,11 +107,49 @@
     <section class="panel" id="panel-reviews" hidden>
       <div class="card">
         <div class="card-head">
-          <div><h2>Customer Reviews</h2><p class="card-sub">Add reviews your customers have shared with you. Shown reviews appear on the website straight away.</p></div>
+          <div><h2>Customer Reviews</h2><p class="card-sub">Customers can post reviews on the website, and they appear straight away. Hide or delete any you don't want shown. You can also add reviews customers sent you another way.</p></div>
           <div class="toolbar"><button type="button" class="btn btn-orange" id="addReview">+ Add review</button></div>
         </div>
         <div class="review-list" id="reviewList"></div>
         <p class="empty-state" id="reviewEmpty" hidden>No reviews yet. Click “Add review” to publish your first customer review.</p>
+      </div>
+    </section>
+
+    <!-- Bookings & bills -->
+    <section class="panel" id="panel-bookings" hidden>
+      <div class="stats-grid">
+        <div class="stat-card stat-new"><span class="stat-label">Payments to confirm</span><strong id="statClaims">–</strong><small>Sent by customers via UPI</small></div>
+        <div class="stat-card"><span class="stat-label">Active bookings</span><strong id="statActive">–</strong><small id="statActiveSub"></small></div>
+        <div class="stat-card"><span class="stat-label">Received this month</span><strong id="statReceived">–</strong><small id="statReceivedSub"></small></div>
+        <div class="stat-card"><span class="stat-label">Balance to collect</span><strong id="statBalance">–</strong><small>From active bookings</small></div>
+      </div>
+
+      <div class="card claims-card" id="claimsCard" hidden>
+        <div class="card-head">
+          <div><h2>Payments to confirm</h2><p class="card-sub">Customers sent these UPI payments from their payment link. Check that the money reached your bank or UPI app, then confirm. Confirmed payments appear on the bill.</p></div>
+        </div>
+        <div class="claim-list" id="claimList"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h2>Bookings &amp; Bills</h2><p class="card-sub">Create a booking, send the customer its payment link, record payments and print the bill.</p></div>
+          <div class="toolbar">
+            <input type="search" id="bookingSearch" placeholder="Search booking no, name, phone, trip…" aria-label="Search bookings">
+            <select id="bookingStatusFilter" aria-label="Filter by status">
+              <option value="active">Active (pending &amp; confirmed)</option><option value="all">All bookings</option><option value="pending">Pending</option><option value="confirmed">Confirmed</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option>
+            </select>
+            <button type="button" class="btn btn-orange" id="addBooking">+ New booking</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="bookingTable">
+            <thead><tr><th>Booking</th><th>Customer</th><th>Trip</th><th>Travel date</th><th class="num">Total</th><th class="num">Paid</th><th class="num">Balance</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody id="bookingRows"></tbody>
+          </table>
+        </div>
+        <p class="table-note" id="bookingLimitNote" hidden></p>
+        <p class="empty-state" id="bookingEmpty" hidden></p>
       </div>
     </section>
   </main>
@@ -129,6 +168,7 @@
     <p class="form-error" id="enquiryError" role="alert" hidden></p>
     <div class="modal-actions">
       <button type="button" class="btn btn-danger-outline" id="deleteEnquiry">Delete</button>
+      <button type="button" class="btn btn-ghost" id="bookFromEnquiry">🧾 Create booking</button>
       <span class="spacer"></span>
       <button type="button" class="btn btn-ghost" data-close>Cancel</button>
       <button type="submit" value="save" class="btn btn-navy" id="saveEnquiry">Save changes</button>
@@ -161,7 +201,7 @@
           </div>
         </div>
       </div>
-      <div><label for="placeCredit">Photo credit</label><input id="placeCredit" name="image_credit" maxlength="200" placeholder="e.g. Photo: Sudhakar"></div>
+      <div><label for="placeCredit">Photo credit</label><input id="placeCredit" name="image_credit" maxlength="200" placeholder="e.g. Photo: Vijay K"></div>
       <div><label for="placeCreditUrl">Credit link</label><input id="placeCreditUrl" name="image_credit_url" type="url" maxlength="1000" placeholder="https://…" pattern="https://.*"></div>
       <div><label for="placeOrder">Display order <small>(lower shows first)</small></label><input id="placeOrder" name="sort_order" type="number" step="1" value="100"></div>
       <div class="check-field"><label class="checkbox"><input type="checkbox" id="placePublished" name="is_published" checked> Show on website</label></div>
@@ -206,12 +246,88 @@
 </dialog>
 <datalist id="tripOptions"><option>Ooty Hill Station Escape</option><option>Kerala Honeymoon Retreat</option><option>Tamil Nadu Temple Trail</option><option>Coorg &amp; Mysuru Explorer</option></datalist>
 
+<!-- Booking form (create / edit) -->
+<dialog id="bookingDialog" class="modal modal-wide" aria-labelledby="bookingDialogTitle">
+  <form method="dialog" class="modal-body" id="bookingForm">
+    <div class="modal-head"><h2 id="bookingDialogTitle">New booking</h2><button type="button" class="close-btn" aria-label="Close" data-close>×</button></div>
+    <div class="form-grid">
+      <div><label for="bkName">Customer name *</label><input id="bkName" required minlength="2" maxlength="100" autocomplete="off"></div>
+      <div><label for="bkPhone">Mobile number *</label><input id="bkPhone" type="tel" inputmode="tel" required maxlength="24" placeholder="10-digit mobile" autocomplete="off"></div>
+      <div><label for="bkEmail">Email <small>(optional)</small></label><input id="bkEmail" type="email" maxlength="254" autocomplete="off"></div>
+      <div><label for="bkTrip">Trip / package *</label><input id="bkTrip" required minlength="2" maxlength="150" list="tripOptions" placeholder="e.g. Munnar &amp; Alleppey, 4 days"></div>
+      <div><label for="bkTravelDate">Travel date</label><input id="bkTravelDate" type="date"></div>
+      <div><label for="bkReturnDate">Return date</label><input id="bkReturnDate" type="date"></div>
+      <div><label for="bkTravellers">Travellers</label><input id="bkTravellers" maxlength="40" placeholder="e.g. 2 adults, 1 child"></div>
+      <div><label for="bkStatus">Status</label><select id="bkStatus"><option value="pending">Pending (waiting for advance)</option><option value="confirmed">Confirmed</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></div>
+
+      <fieldset class="span-2 items-field">
+        <legend>Bill items *</legend>
+        <div class="items-head" aria-hidden="true"><span>Description</span><span>Qty</span><span>Rate (₹)</span><span class="num">Amount</span><span></span></div>
+        <div id="bkItems" class="items-list"></div>
+        <button type="button" class="btn btn-ghost btn-small" id="bkAddItem">+ Add item</button>
+      </fieldset>
+
+      <div><label for="bkDiscount">Discount (₹)</label><input id="bkDiscount" type="number" min="0" step="any" value="0" inputmode="decimal"></div>
+      <div><label for="bkAdvance">Advance to collect (₹)</label><input id="bkAdvance" type="number" min="0" step="any" value="0" inputmode="decimal"></div>
+      <dl class="span-2 totals" id="bkTotals"></dl>
+      <div class="span-2"><label for="bkNotes">Notes <small>(only visible to admins)</small></label><textarea id="bkNotes" rows="2" maxlength="2000" placeholder="Pickup point, hotel preferences, driver details…"></textarea></div>
+    </div>
+    <p class="form-error" id="bookingError" role="alert" hidden></p>
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      <button type="submit" value="save" class="btn btn-navy" id="saveBooking">Save booking</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Booking details: payment link, payments, bill -->
+<dialog id="bookingView" class="modal modal-wide" aria-labelledby="bookingViewTitle">
+  <div class="modal-body">
+    <div class="modal-head"><h2 id="bookingViewTitle">Booking</h2><button type="button" class="close-btn" aria-label="Close" data-close>×</button></div>
+    <div class="booking-summary" id="bvSummary"></div>
+    <div class="money-grid" id="bvMoney"></div>
+
+    <section class="bv-section" aria-labelledby="bvLinkTitle">
+      <h3 id="bvLinkTitle">Customer payment link</h3>
+      <p class="card-sub">Send this to the customer. They can see the amount due, pay by UPI and send you the transaction ID.</p>
+      <div class="link-row"><input id="bvLink" readonly aria-label="Payment link"><button type="button" class="btn btn-ghost btn-small" id="bvCopy">Copy</button></div>
+      <div class="contact-actions" id="bvShare"></div>
+    </section>
+
+    <section class="bv-section" id="bvClaimsSection" aria-labelledby="bvClaimsTitle" hidden>
+      <h3 id="bvClaimsTitle">Waiting for your confirmation</h3>
+      <div class="claim-list" id="bvClaims"></div>
+    </section>
+
+    <section class="bv-section" aria-labelledby="bvPaymentsTitle">
+      <h3 id="bvPaymentsTitle">Payments received</h3>
+      <div id="bvPayments"></div>
+      <form class="record-payment" id="paymentForm" novalidate>
+        <div><label for="payAmount">Amount (₹) *</label><input id="payAmount" type="number" min="1" step="any" inputmode="decimal" required></div>
+        <div><label for="payMethod">Paid by</label><select id="payMethod"><option value="upi">UPI</option><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="card">Card</option><option value="other">Other</option></select></div>
+        <div><label for="payReference">Reference <small>(UTR / receipt no.)</small></label><input id="payReference" maxlength="100"></div>
+        <div><label for="payDate">Date</label><input id="payDate" type="date" required></div>
+        <button type="submit" class="btn btn-navy" id="savePayment">Record payment</button>
+      </form>
+      <p class="form-error" id="paymentError" role="alert" hidden></p>
+    </section>
+
+    <div class="modal-actions">
+      <button type="button" class="btn btn-danger-outline" id="deleteBooking">Delete booking</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn btn-ghost" id="editBooking">Edit booking</button>
+      <a class="btn btn-orange" id="printBill" target="_blank" rel="noopener">🖨 Print / PDF bill</a>
+    </div>
+  </div>
+</dialog>
+
 <!-- Confirm -->
 <dialog id="confirmDialog" class="modal modal-small" aria-labelledby="confirmTitle">
   <form method="dialog" class="modal-body">
     <h2 id="confirmTitle">Are you sure?</h2>
     <p id="confirmMessage"></p>
-    <div class="modal-actions"><span class="spacer"></span><button value="cancel" class="btn btn-ghost">Cancel</button><button value="confirm" class="btn btn-danger">Delete</button></div>
+    <div class="modal-actions"><span class="spacer"></span><button value="cancel" class="btn btn-ghost">Cancel</button><button value="confirm" class="btn btn-danger" id="confirmButton">Delete</button></div>
   </form>
 </dialog>
 

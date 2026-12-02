@@ -43,8 +43,18 @@
     if (!toast) return;
     toast.textContent = message;
     toast.className = "toast show" + (kind ? " toast-" + kind : "");
+    // As a popover the toast sits in the top layer, above any open dialog.
+    // Re-opening it moves it above a dialog opened since it was last shown.
+    if (typeof toast.showPopover === "function") {
+      toast.setAttribute("popover", "manual");
+      if (toast.matches(":popover-open")) toast.hidePopover();
+      toast.showPopover();
+    }
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove("show"), 4000);
+    toastTimer = setTimeout(() => {
+      toast.classList.remove("show");
+      if (toast.matches && toast.matches(":popover-open")) toast.hidePopover();
+    }, 4000);
   }
 
   /** Today's date (plus `offsetDays`) in the visitor's time zone, as YYYY-MM-DD. */
@@ -63,6 +73,45 @@
     return date.toLocaleString("en-IN", options);
   }
 
+  /** The business phone numbers from config.js (accepts `phones` or the older single `phone`). */
+  function businessPhones() {
+    const { phones, phone } = config.business;
+    return (Array.isArray(phones) ? phones : phone ? [phone] : []).filter(Boolean);
+  }
+
+  /** "+91 97869 66512" -> "tel:+919786966512" */
+  function telLink(number) {
+    return "tel:" + number.replace(/[^\d+]/g, "");
+  }
+
+  /** Returns a 10-digit Indian mobile number, accepting +91 / 91 / 0 prefixes, or null. */
+  function normalisePhone(raw) {
+    let digits = String(raw || "").replace(/\D/g, "");
+    if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+    else if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+    return /^[6-9]\d{9}$/.test(digits) ? digits : null;
+  }
+
+  /** ₹ amounts in the Indian style: ₹1,23,456 (paise shown only when there are any). */
+  function formatMoney(value) {
+    const amount = Number(value) || 0;
+    const fraction = Number.isInteger(Math.round(amount * 100) / 100) ? 0 : 2;
+    return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: fraction, maximumFractionDigits: fraction }).format(amount);
+  }
+
+  /** A UPI payment link (also used for QR codes), or null when no UPI ID is set in config.js. */
+  function upiUri(amount, note) {
+    const { upiId, upiName, name } = config.business;
+    if (!/^[\w.-]{2,256}@[A-Za-z0-9]{2,64}$/.test(upiId || "")) return null;
+    return (
+      "upi://pay?pa=" + upiId +
+      "&pn=" + encodeURIComponent(upiName || name) +
+      "&am=" + Number(amount).toFixed(2) +
+      "&cu=INR" +
+      "&tn=" + encodeURIComponent(note)
+    );
+  }
+
   function stars(rating) {
     const r = Math.max(0, Math.min(5, Number(rating) || 0));
     return "★".repeat(r) + "☆".repeat(5 - r);
@@ -77,5 +126,20 @@
     };
   }
 
-  window.App = { config, db, STATES, el, showToast, todayString, formatDate, stars, debounce };
+  window.App = {
+    config,
+    db,
+    STATES,
+    el,
+    showToast,
+    todayString,
+    formatDate,
+    stars,
+    debounce,
+    businessPhones,
+    telLink,
+    normalisePhone,
+    formatMoney,
+    upiUri,
+  };
 })();
